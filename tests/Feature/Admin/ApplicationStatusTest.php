@@ -2,6 +2,7 @@
 
 use App\Enums\ApplicationStatus;
 use App\Models\Application;
+use App\Models\Service;
 use App\Models\User;
 
 use function Pest\Laravel\actingAs;
@@ -99,4 +100,65 @@ it('correctly filters applications by E_FILING in agent data endpoint', function
         ->assertSuccessful()
         ->assertJsonFragment(['id' => $eFilingApp->id])
         ->assertJsonMissing(['id' => $inProgressApp->id]);
+});
+
+it('renders admin and agent application show page without array to string conversion error for gst annual package with monthly filings', function () {
+    $service = Service::firstOrCreate(
+        ['slug' => 'gst-annual-package'],
+        ['name' => 'GST Annual Package', 'price' => 3000, 'active' => true]
+    );
+
+    $agent = User::factory()->create(['role' => 'AGENT', 'is_active' => true]);
+
+    $gstApp = Application::factory()->create([
+        'agent_id' => $agent->id,
+        'service_id' => $service->id,
+        'status' => ApplicationStatus::COMPLETED,
+        'payment_status' => 'PAID',
+        'form_data' => [
+            'pan_number' => 'BITPK8269B',
+            'contact_person' => 'AJAY KUMAR',
+            'firm_name' => 'BHAGWATI TRADERS',
+            'financial_year' => '2026-2027',
+            'gst_monthly_filings' => [
+                [
+                    'month_key' => '2026-09',
+                    'month_label' => 'September 2026',
+                    'status' => 'PENDING',
+                    'filed_at' => '2026-10-16',
+                    'arn' => null,
+                ],
+                [
+                    'month_key' => '2026-10',
+                    'month_label' => 'October 2026',
+                    'status' => 'PENDING',
+                    'filed_at' => null,
+                    'arn' => null,
+                ],
+            ],
+            'tags_list' => ['Retail', 'Active'],
+            'nested_metadata' => [
+                'branch_code' => 'BR-01',
+                'details' => ['tier' => 'gold'],
+            ],
+        ],
+    ]);
+
+    // Admin show page should render cleanly
+    actingAs($this->admin)
+        ->get(route('admin.applications.show', $gstApp->id))
+        ->assertSuccessful()
+        ->assertSee('BHAGWATI TRADERS')
+        ->assertSee('Retail, Active')
+        ->assertDontSee('ErrorException')
+        ->assertDontSee('Array to string conversion');
+
+    // Agent show page should also render cleanly
+    actingAs($agent)
+        ->get(route('agent.applications.show', $gstApp->id))
+        ->assertSuccessful()
+        ->assertSee('BHAGWATI TRADERS')
+        ->assertSee('Retail, Active')
+        ->assertDontSee('ErrorException')
+        ->assertDontSee('Array to string conversion');
 });

@@ -97,12 +97,16 @@
 
                 @php 
                     $formData = is_string($application->form_data) ? json_decode($application->form_data, true) : ($application->form_data ?? []);
-                    $formData = array_filter($formData, fn($key) => !in_array($key, ['admin_username', 'admin_password', 'moa', 'aoa']), ARRAY_FILTER_USE_KEY);
+                    $formData = array_filter($formData, fn($key) => !in_array($key, ['admin_username', 'admin_password', 'moa', 'aoa', 'gst_monthly_filings']), ARRAY_FILTER_USE_KEY);
 
                     $regularData = [];
                     $repeaterGroups = [];
                     
                     foreach($formData as $key => $value) {
+                        if (empty($value) && $value !== '0' && $value !== 0) {
+                            continue;
+                        }
+
                         if (str_starts_with($key, 'director_') || str_starts_with($key, 'member_') || str_starts_with($key, 'partner_')) {
                             if (preg_match('/^([a-zA-Z]+)_(\d+)_(.+)$/', $key, $matches)) {
                                 $prefix = $matches[1]; 
@@ -121,11 +125,38 @@
                         foreach ($items as $index => $itemData) {
                             $hasData = false;
                             foreach ($itemData as $val) {
-                                if (!empty($val)) { $hasData = true; break; }
+                                if (!empty($val) || $val === '0' || $val === 0) { $hasData = true; break; }
                             }
                             if (!$hasData) { unset($repeaterGroups[$prefix][$index]); }
                         }
                     }
+
+                    // Safe formatting helper to prevent any Array to string conversion or object crashes
+                    $formatFieldValue = function ($val) {
+                        if ($val === null || ($val === '' && $val !== '0' && $val !== 0)) {
+                            return 'Not provided';
+                        }
+                        if (is_bool($val)) {
+                            return $val ? 'Yes' : 'No';
+                        }
+                        if (is_array($val)) {
+                            $hasNested = false;
+                            foreach ($val as $item) {
+                                if (is_array($item) || is_object($item)) {
+                                    $hasNested = true;
+                                    break;
+                                }
+                            }
+                            if ($hasNested) {
+                                return json_encode($val, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                            }
+                            return empty($val) ? 'Not provided' : implode(', ', $val);
+                        }
+                        if (is_object($val)) {
+                            return json_encode($val, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                        }
+                        return (string) $val;
+                    };
                 @endphp
 
                 <div class="card-body p-4 bg-light rounded-bottom">
@@ -137,7 +168,7 @@
                                     <div class="bg-white p-3 rounded-lg border shadow-sm h-100 data-box transition-hover">
                                         <span class="d-block text-muted text-uppercase text-xs font-weight-bold mb-1">{{ str_replace('_', ' ', $key) }}</span>
                                         <span class="text-dark font-weight-normal" style="word-break: break-word;">
-                                            {{ is_array($value) ? implode(', ', $value) : (empty($value) && $value !== '0' ? 'Not provided' : $value) }}
+                                            {{ $formatFieldValue($value) }}
                                         </span>
                                     </div>
                                 </div>
@@ -164,7 +195,7 @@
                                             <div class="bg-white p-3 rounded-lg border shadow-sm h-100 data-box transition-hover">
                                                 <span class="d-block text-muted text-xs font-weight-bold text-uppercase mb-1">{{ str_replace('_', ' ', $subKey) }}</span>
                                                 <span class="text-dark font-weight-normal" style="word-break: break-word;">
-                                                    {{ empty($subValue) && $subValue !== '0' ? 'Not provided' : $subValue }}
+                                                    {{ $formatFieldValue($subValue) }}
                                                 </span>
                                             </div>
                                         </div>
