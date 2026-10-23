@@ -151,6 +151,7 @@ Route::middleware(['auth', 'agent', 'sidebar'])->prefix('services')->group(funct
         ->name('services.show');
 
     Route::post('/{slug}/apply', [ApplicationController::class, 'store'])
+        ->middleware('throttle:20,1')
         ->name('applications.store');
 
 });
@@ -585,7 +586,7 @@ Route::middleware('auth')->group(function () {
 |--------------------------------------------------------------------------
 */
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'throttle:15,1'])->group(function () {
 
     Route::post('/applications/{application}/retry-payment', [ApplicationController::class, 'retryPayment'])
         ->name('applications.retryPayment');
@@ -604,6 +605,7 @@ Route::middleware('auth')->group(function () {
 });
 
 Route::post('/payment/webhook', [ApplicationController::class, 'webhook'])
+    ->middleware('throttle:60,1')
     ->name('payment.webhook');
 
 // B2B Sync routes removed as requested
