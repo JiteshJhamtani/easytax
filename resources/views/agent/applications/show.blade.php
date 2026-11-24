@@ -294,7 +294,17 @@
                             if ($hasNested) {
                                 return json_encode($val, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                             }
-                            return empty($val) ? 'Not provided' : implode(', ', $val);
+                            if (empty($val)) {
+                                return 'Not provided';
+                            }
+                            if (!array_is_list($val)) {
+                                $parts = [];
+                                foreach ($val as $k => $v) {
+                                    $parts[] = ucwords(str_replace('_', ' ', $k)) . ': ' . (is_bool($v) ? ($v ? 'Yes' : 'No') : (string)$v);
+                                }
+                                return implode(' | ', $parts);
+                            }
+                            return implode(', ', array_map(fn($v) => is_bool($v) ? ($v ? 'Yes' : 'No') : (string)$v, $val));
                         }
                         if (is_object($val)) {
                             return json_encode($val, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -373,7 +383,7 @@
                 ];
                 
                 $isCompanySetup = in_array($application->service->slug ?? '', $companyServices);
-                $isGstSetup = ($application->service->slug ?? '') === 'gst-registration';
+                $isGstSetup = in_array($application->service->slug ?? '', ['gst-registration', 'gst-return-filing', 'gst-annual-package']);
             @endphp
 
             {{-- SCENARIO 1: COMPANY REGISTRATIONS (MOA / AOA / INCORPORATION) --}}
@@ -482,6 +492,130 @@
                             @endforeach
                         </div>
                     @endif
+                </div>
+            </div>
+            @endif
+
+            {{-- 12-MONTH GST COMPLIANCE TRACKER (GST ANNUAL PACKAGE ONLY) --}}
+            @if($application->isGstAnnualPackage())
+            <div class="card border-0 shadow-sm mb-4 rounded-lg">
+                <div class="card-header bg-white py-3 border-bottom d-flex flex-wrap justify-content-between align-items-center">
+                    <div>
+                        <h3 class="card-title font-weight-bold text-dark mb-0">
+                            <i class="fas fa-calendar-check text-success mr-2"></i> 12-Month GST Filing Compliance Tracker
+                        </h3>
+                        <p class="text-muted small mb-0 mt-1">
+                            Monthly return filings (GSTR-1 & GSTR-3B) for this annual package.
+                        </p>
+                    </div>
+                    <div class="mt-2 mt-md-0 d-flex align-items-center gap-2">
+                        <span class="badge badge-success px-3 py-2 font-weight-bold" style="font-size: 0.85rem;">
+                            {{ $application->gst_annual_completed_months_count }} / 12 Months Done
+                        </span>
+                        @if($application->isGstAnnualExpired())
+                            <a href="{{ route('agent.applications.renew-gst-annual', $application->id) }}" class="btn btn-sm btn-danger font-weight-bold shadow-sm">
+                                <i class="fas fa-sync-alt mr-1"></i> Renew Annual Package
+                            </a>
+                        @elseif($application->isGstAnnualExpiringSoon())
+                            <a href="{{ route('agent.applications.renew-gst-annual', $application->id) }}" class="btn btn-sm btn-warning font-weight-bold shadow-sm text-dark">
+                                <i class="fas fa-clock mr-1"></i> Renew Soon (Exp: {{ $application->gst_annual_expiry_date?->format('d M Y') }})
+                            </a>
+                        @endif
+                    </div>
+                </div>
+
+                <div class="card-body p-4">
+                    {{-- Expiry Alert Callout --}}
+                    @if($application->isGstAnnualExpired())
+                        <div class="alert alert-danger rounded-lg border-0 shadow-sm d-flex justify-content-between align-items-center mb-4">
+                            <div class="d-flex align-items-center">
+                                <i class="fas fa-exclamation-triangle fa-2x mr-3 text-danger"></i>
+                                <div>
+                                    <h6 class="font-weight-bold mb-1">Annual Subscription Expired!</h6>
+                                    <p class="mb-0 text-sm">
+                                        The 1-year service duration for this GST Annual Package expired on <strong>{{ $application->gst_annual_expiry_date?->format('d M Y') }}</strong>.
+                                    </p>
+                                </div>
+                            </div>
+                            <a href="{{ route('agent.applications.renew-gst-annual', $application->id) }}" class="btn btn-danger font-weight-bold">
+                                Renew Now
+                            </a>
+                        </div>
+                    @endif
+
+                    {{-- Progress Bar --}}
+                    @php
+                        $progressPercent = min(100, round(($application->gst_annual_completed_months_count / 12) * 100));
+                    @endphp
+                    <div class="mb-4">
+                        <div class="d-flex justify-content-between text-xs font-weight-bold text-muted text-uppercase mb-1">
+                            <span>Annual Filing Progress</span>
+                            <span>{{ $progressPercent }}% Completed</span>
+                        </div>
+                        <div class="progress" style="height: 10px; border-radius: 6px;">
+                            <div class="progress-bar bg-success" role="progressbar" style="width: {{ $progressPercent }}%;" aria-valuenow="{{ $progressPercent }}" aria-valuemin="0" aria-valuemax="100"></div>
+                        </div>
+                    </div>
+
+                    {{-- Months Table --}}
+                    <div class="table-responsive">
+                        <table class="table table-hover table-bordered mb-0">
+                            <thead class="bg-light text-muted text-uppercase text-xs">
+                                <tr>
+                                    <th style="width: 50px;">#</th>
+                                    <th>Filing Month</th>
+                                    <th>Status</th>
+                                    <th>Filing Date</th>
+                                    <th>ARN / Ack No.</th>
+                                    <th class="text-center" style="width: 120px;">Receipt</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach($application->gst_monthly_filings as $index => $filing)
+                                    <tr>
+                                        <td class="font-weight-bold text-muted">{{ $index + 1 }}</td>
+                                        <td class="font-weight-bold text-dark">{{ $filing['month_label'] }}</td>
+                                        <td>
+                                            @if($filing['status'] === 'FILED')
+                                                <span class="badge badge-success px-2 py-1"><i class="fas fa-check mr-1"></i> Done</span>
+                                            @elseif($filing['status'] === 'IN_PROGRESS')
+                                                <span class="badge badge-info px-2 py-1"><i class="fas fa-spinner fa-spin mr-1"></i> In Progress</span>
+                                            @elseif($filing['status'] === 'NOT_APPLICABLE')
+                                                <span class="badge badge-secondary px-2 py-1">N/A</span>
+                                            @else
+                                                <span class="badge badge-warning text-dark px-2 py-1"><i class="far fa-clock mr-1"></i> Pending</span>
+                                            @endif
+                                        </td>
+                                        <td>
+                                            @php
+                                                $displayFiledDate = '-';
+                                                if (!empty($filing['filed_at'])) {
+                                                    try {
+                                                        $displayFiledDate = \Carbon\Carbon::parse($filing['filed_at'])->format('d M Y');
+                                                    } catch (\Exception $e) {
+                                                        $displayFiledDate = $filing['filed_at'];
+                                                    }
+                                                }
+                                            @endphp
+                                            {{ $displayFiledDate }}
+                                        </td>
+                                        <td>
+                                            <span class="font-weight-bold font-monospace text-dark">{{ $filing['arn'] ?? '-' }}</span>
+                                        </td>
+                                        <td class="text-center">
+                                            @if(!empty($filing['media_id']))
+                                                <a href="{{ route('agent.documents.download', $filing['media_id']) }}" class="btn btn-xs btn-outline-success font-weight-bold" target="_blank">
+                                                    <i class="fas fa-download mr-1"></i> Receipt
+                                                </a>
+                                            @else
+                                                <span class="text-muted text-xs">-</span>
+                                            @endif
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
             @endif

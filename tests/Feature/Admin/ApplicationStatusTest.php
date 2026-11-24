@@ -159,6 +159,154 @@ it('renders admin and agent application show page without array to string conver
         ->assertSuccessful()
         ->assertSee('BHAGWATI TRADERS')
         ->assertSee('Retail, Active')
+        ->assertSee('12-Month GST Filing Compliance Tracker')
         ->assertDontSee('ErrorException')
         ->assertDontSee('Array to string conversion');
+});
+
+it('allows updating status of a gst annual package application without errors', function () {
+    $service = Service::firstOrCreate(
+        ['slug' => 'gst-annual-package'],
+        ['name' => 'GST Annual Package', 'price' => 3000, 'active' => true]
+    );
+
+    $gstApp = Application::factory()->create([
+        'service_id' => $service->id,
+        'status' => ApplicationStatus::IN_PROGRESS,
+        'form_data' => [
+            'pan_number' => 'BITPK8269B',
+            'firm_name' => 'BHAGWATI TRADERS',
+            'gst_monthly_filings' => [
+                ['month_key' => '2026-09', 'month_label' => 'September 2026', 'status' => 'PENDING', 'filed_at' => null, 'arn' => null],
+            ],
+        ],
+    ]);
+
+    // Admin updates status to COMPLETED
+    actingAs($this->admin)
+        ->from(route('admin.applications.show', $gstApp->id))
+        ->patch(route('admin.applications.updateStatus', $gstApp->id), [
+            'status' => 'COMPLETED',
+        ])
+        ->assertRedirect(route('admin.applications.show', $gstApp->id))
+        ->assertSessionHas('success');
+
+    expect($gstApp->fresh()->status)->toBe(ApplicationStatus::COMPLETED);
+
+    // Follow redirect to show page to ensure no crash on render
+    actingAs($this->admin)
+        ->get(route('admin.applications.show', $gstApp->id))
+        ->assertSuccessful()
+        ->assertSee('COMPLETED')
+        ->assertDontSee('Array to string conversion');
+});
+
+it('allows admin to update gst monthly filing status, arn, and notes with special characters', function () {
+    $service = Service::firstOrCreate(
+        ['slug' => 'gst-annual-package'],
+        ['name' => 'GST Annual Package', 'price' => 3000, 'active' => true]
+    );
+
+    $gstApp = Application::factory()->create([
+        'service_id' => $service->id,
+        'status' => ApplicationStatus::IN_PROGRESS,
+        'form_data' => [
+            'pan_number' => 'BITPK8269B',
+            'firm_name' => 'BHAGWATI TRADERS',
+            'gst_monthly_filings' => [
+                ['month_key' => '2026-09', 'month_label' => 'September 2026', 'status' => 'PENDING', 'filed_at' => null, 'arn' => null, 'notes' => null],
+            ],
+        ],
+    ]);
+
+    actingAs($this->admin)
+        ->from(route('admin.applications.show', $gstApp->id))
+        ->post(route('admin.applications.gst-monthly-filing.update', $gstApp->id), [
+            'month_key' => '2026-09',
+            'status' => 'FILED',
+            'filed_at' => '2026-10-16',
+            'arn' => 'AA070326012345A',
+            'notes' => "Client's return filed on time with 3B challan.",
+        ])
+        ->assertRedirect(route('admin.applications.show', $gstApp->id))
+        ->assertSessionHas('success');
+
+    $freshFilings = $gstApp->fresh()->gst_monthly_filings;
+    $sep = collect($freshFilings)->firstWhere('month_key', '2026-09');
+    expect($sep['status'])->toBe('FILED')
+        ->and($sep['arn'])->toBe('AA070326012345A')
+        ->and($sep['notes'])->toContain("Client's return");
+
+    // Show page should render with the updated month details
+    actingAs($this->admin)
+        ->get(route('admin.applications.show', $gstApp->id))
+        ->assertSuccessful()
+        ->assertSee('AA070326012345A')
+        ->assertDontSee('Array to string conversion');
+});
+
+it('allows clearing filed_at and arn when resetting monthly filing to PENDING', function () {
+    $service = Service::firstOrCreate(
+        ['slug' => 'gst-annual-package'],
+        ['name' => 'GST Annual Package', 'price' => 3000, 'active' => true]
+    );
+
+    $gstApp = Application::factory()->create([
+        'service_id' => $service->id,
+        'status' => ApplicationStatus::IN_PROGRESS,
+        'form_data' => [
+            'pan_number' => 'BITPK8269B',
+            'firm_name' => 'BHAGWATI TRADERS',
+            'gst_monthly_filings' => [
+                ['month_key' => '2026-09', 'month_label' => 'September 2026', 'status' => 'FILED', 'filed_at' => '2026-10-16', 'arn' => 'OLD_ARN_123', 'notes' => 'Old note'],
+            ],
+        ],
+    ]);
+
+    actingAs($this->admin)
+        ->from(route('admin.applications.show', $gstApp->id))
+        ->post(route('admin.applications.gst-monthly-filing.update', $gstApp->id), [
+            'month_key' => '2026-09',
+            'status' => 'PENDING',
+            'filed_at' => null,
+            'arn' => null,
+            'notes' => null,
+        ])
+        ->assertRedirect(route('admin.applications.show', $gstApp->id))
+        ->assertSessionHas('success');
+
+    $freshFilings = $gstApp->fresh()->gst_monthly_filings;
+    $sep = collect($freshFilings)->firstWhere('month_key', '2026-09');
+    expect($sep['status'])->toBe('PENDING')
+        ->and($sep['filed_at'])->toBeNull()
+        ->and($sep['arn'])->toBeNull();
+});
+
+it('allows team operator to update status and save notes on assigned applications', function () {
+    $teamUser = User::factory()->create(['role' => 'TEAM']);
+    $application = Application::factory()->create([
+        'assigned_to' => $teamUser->id,
+        'status' => ApplicationStatus::SUBMITTED,
+    ]);
+
+    // Team user saves note while status is SUBMITTED
+    actingAs($teamUser)
+        ->post(route('team.applications.status', $application->id), [
+            'status' => 'SUBMITTED',
+            'pending_reason' => 'Waiting for Aadhaar verification',
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect($application->fresh()->pending_reason)->toBe('Waiting for Aadhaar verification');
+
+    // Team user changes status to IN_PROGRESS
+    actingAs($teamUser)
+        ->post(route('team.applications.status', $application->id), [
+            'status' => 'IN_PROGRESS',
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect($application->fresh()->status)->toBe(ApplicationStatus::IN_PROGRESS);
 });

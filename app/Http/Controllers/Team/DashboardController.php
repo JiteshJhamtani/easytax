@@ -77,7 +77,7 @@ class DashboardController extends Controller
         }
 
         $request->validate([
-            'status' => 'required|string|in:IN_PROGRESS,E_FILING,OTP_VERIFICATION,COMPLETED',
+            'status' => 'required|string|in:IN_PROGRESS,E_FILING,OTP_VERIFICATION,COMPLETED,UNDER_REVIEW,DOCUMENTS_REQUIRED,REJECTED,CANCELLED,SUBMITTED,PENDING',
             'pending_reason' => 'nullable|string|max:1000',
         ]);
 

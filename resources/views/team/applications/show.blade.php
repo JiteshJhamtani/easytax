@@ -150,7 +150,17 @@
                             if ($hasNested) {
                                 return json_encode($val, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                             }
-                            return empty($val) ? 'Not provided' : implode(', ', $val);
+                            if (empty($val)) {
+                                return 'Not provided';
+                            }
+                            if (!array_is_list($val)) {
+                                $parts = [];
+                                foreach ($val as $k => $v) {
+                                    $parts[] = ucwords(str_replace('_', ' ', $k)) . ': ' . (is_bool($v) ? ($v ? 'Yes' : 'No') : (string)$v);
+                                }
+                                return implode(' | ', $parts);
+                            }
+                            return implode(', ', array_map(fn($v) => is_bool($v) ? ($v ? 'Yes' : 'No') : (string)$v, $val));
                         }
                         if (is_object($val)) {
                             return json_encode($val, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -232,8 +242,9 @@
                             <i class="fas fa-exclamation-triangle mr-1"></i> {{ $errors->first() }}
                         </div>
                     @endif
-                    <form method="POST" action="{{ route('team.applications.status', $application->id) }}">
+                    <form method="POST" action="{{ route('team.applications.status', $application->id) }}" class="no-loader">
                         @csrf
+                        <input type="hidden" name="status" id="teamAppStatusField" value="{{ is_object($application->status) ? $application->status->value : $application->status }}">
                         
                         <div class="form-group mb-3 text-left">
                             <label class="text-xs font-weight-bold text-muted text-uppercase mb-2">
@@ -244,6 +255,7 @@
                         </div>
                         
                         <button type="submit" name="status" value="{{ is_object($application->status) ? $application->status->value : $application->status }}" 
+                            onclick="document.getElementById('teamAppStatusField').value = '{{ is_object($application->status) ? $application->status->value : $application->status }}'"
                             class="btn btn-dark btn-block mb-4 py-2 shadow-sm d-flex justify-content-center align-items-center font-weight-bold transition-hover">
                             <i class="fas fa-save mr-2"></i> Save Note
                         </button>
@@ -252,28 +264,32 @@
                         <label class="text-xs font-weight-bold text-muted text-uppercase mb-2 d-block text-center">Change Application Status</label>
                         
                         <button type="submit" name="status" value="IN_PROGRESS"
+                            onclick="document.getElementById('teamAppStatusField').value = 'IN_PROGRESS'"
                             class="btn btn-warning btn-block mb-3 py-2 shadow-sm d-flex justify-content-center align-items-center font-weight-bold transition-hover">
                             <i class="fas fa-spinner mr-2"></i> Mark In Progress
                         </button>
 
-                        @if($application->service->slug === 'itr-filing')
+                        @if(($application->service?->slug ?? '') === 'itr-filing')
                             <button type="submit" name="status" value="E_FILING"
+                                onclick="document.getElementById('teamAppStatusField').value = 'E_FILING'"
                                 class="btn btn-info btn-block mb-3 py-2 shadow-sm d-flex justify-content-center align-items-center font-weight-bold transition-hover text-white">
                                 <i class="fas fa-laptop-code mr-2"></i> Mark E-Filing
                             </button>
                             <button type="submit" name="status" value="OTP_VERIFICATION"
+                                onclick="document.getElementById('teamAppStatusField').value = 'OTP_VERIFICATION'"
                                 class="btn btn-primary btn-block mb-3 py-2 shadow-sm d-flex justify-content-center align-items-center font-weight-bold transition-hover">
                                 <i class="fas fa-mobile-alt mr-2"></i> Request OTP
                             </button>
                         @endif
 
                         <button type="submit" name="status" value="COMPLETED"
+                            onclick="document.getElementById('teamAppStatusField').value = 'COMPLETED'"
                             class="btn btn-success btn-block mb-3 py-2 shadow-sm d-flex justify-content-center align-items-center font-weight-bold transition-hover">
                             <i class="fas fa-check-circle mr-2"></i> Mark Completed
                         </button>
                     </form>
 
-                    @if($application->service->slug === 'itr-filing')
+                    @if(($application->service?->slug ?? '') === 'itr-filing')
                         <hr class="border-light my-3">
                         <a href="{{ route('team.applications.balance-sheet', $application->id) }}" class="btn btn-outline-dark btn-block shadow-sm font-weight-bold py-2 mb-2">
                             <i class="fas fa-file-invoice-dollar mr-2"></i> Create Balance Sheet

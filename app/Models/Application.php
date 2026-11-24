@@ -169,6 +169,7 @@ class Application extends Model implements HasMedia
             'final_deliverables',
             'deliverables',
             'balance_sheet',
+            'gst_monthly_receipts',
         ];
 
         foreach ($collections as $collection) {
@@ -296,6 +297,35 @@ class Application extends Model implements HasMedia
         $formData = is_string($this->form_data) ? json_decode($this->form_data, true) : ($this->form_data ?? []);
         $savedFilings = $formData['gst_monthly_filings'] ?? null;
 
+        if (is_array($savedFilings) && ! empty($savedFilings)) {
+            $filings = [];
+            foreach ($savedFilings as $saved) {
+                if (is_array($saved) && ! empty($saved['month_key'])) {
+                    $monthLabel = $saved['month_label'] ?? null;
+                    if (! $monthLabel) {
+                        try {
+                            $monthLabel = Carbon::createFromFormat('Y-m', $saved['month_key'])->format('F Y');
+                        } catch (\Exception $e) {
+                            $monthLabel = $saved['month_key'];
+                        }
+                    }
+                    $filings[] = [
+                        'month_key' => $saved['month_key'],
+                        'month_label' => $monthLabel,
+                        'status' => $saved['status'] ?? 'PENDING',
+                        'filed_at' => $saved['filed_at'] ?? null,
+                        'arn' => $saved['arn'] ?? null,
+                        'notes' => $saved['notes'] ?? null,
+                        'media_id' => $saved['media_id'] ?? null,
+                        'media_url' => $saved['media_url'] ?? null,
+                    ];
+                }
+            }
+            if (! empty($filings)) {
+                return $filings;
+            }
+        }
+
         $startDate = $this->submitted_at ?? $this->started_at ?? $this->created_at ?? now();
         $startCarbon = Carbon::parse($startDate)->startOfMonth();
 
@@ -305,25 +335,15 @@ class Application extends Model implements HasMedia
             $monthKey = $monthDate->format('Y-m');
             $monthLabel = $monthDate->format('F Y');
 
-            $existing = null;
-            if (is_array($savedFilings)) {
-                foreach ($savedFilings as $saved) {
-                    if (($saved['month_key'] ?? '') === $monthKey) {
-                        $existing = $saved;
-                        break;
-                    }
-                }
-            }
-
             $filings[] = [
                 'month_key' => $monthKey,
                 'month_label' => $monthLabel,
-                'status' => $existing['status'] ?? 'PENDING',
-                'filed_at' => $existing['filed_at'] ?? null,
-                'arn' => $existing['arn'] ?? null,
-                'notes' => $existing['notes'] ?? null,
-                'media_id' => $existing['media_id'] ?? null,
-                'media_url' => $existing['media_url'] ?? null,
+                'status' => 'PENDING',
+                'filed_at' => null,
+                'arn' => null,
+                'notes' => null,
+                'media_id' => null,
+                'media_url' => null,
             ];
         }
 
@@ -337,6 +357,16 @@ class Application extends Model implements HasMedia
     {
         if (! $this->isGstAnnualPackage()) {
             return null;
+        }
+
+        $formData = is_string($this->form_data) ? json_decode($this->form_data, true) : ($this->form_data ?? []);
+        $savedFilings = $formData['gst_monthly_filings'] ?? null;
+
+        if (is_array($savedFilings) && ! empty($savedFilings) && ! empty($savedFilings[0]['month_key'])) {
+            try {
+                return Carbon::createFromFormat('Y-m', $savedFilings[0]['month_key'])->startOfMonth()->addYear();
+            } catch (\Exception $e) {
+            }
         }
 
         $startDate = $this->submitted_at ?? $this->started_at ?? $this->created_at ?? now();

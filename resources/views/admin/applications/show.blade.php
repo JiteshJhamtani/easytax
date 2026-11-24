@@ -293,7 +293,17 @@
                             if ($hasNested) {
                                 return json_encode($val, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                             }
-                            return empty($val) ? 'Not provided' : implode(', ', $val);
+                            if (empty($val)) {
+                                return 'Not provided';
+                            }
+                            if (!array_is_list($val)) {
+                                $parts = [];
+                                foreach ($val as $k => $v) {
+                                    $parts[] = ucwords(str_replace('_', ' ', $k)) . ': ' . (is_bool($v) ? ($v ? 'Yes' : 'No') : (string)$v);
+                                }
+                                return implode(' | ', $parts);
+                            }
+                            return implode(', ', array_map(fn($v) => is_bool($v) ? ($v ? 'Yes' : 'No') : (string)$v, $val));
                         }
                         if (is_object($val)) {
                             return json_encode($val, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -372,7 +382,7 @@
             @endphp
 
            {{-- ADMIN INPUT FORM FOR COMPANY OR GST DELIVERABLES --}}
-            @if($isCompanySetup || $isGstSetup || in_array($application->service->slug, ['gst-return-filing', 'gst-annual-package']))
+            @if($isCompanySetup || $isGstSetup || in_array($application->service?->slug ?? '', ['gst-return-filing', 'gst-annual-package']))
             <div class="card border-0 shadow-sm mb-4 mt-4 rounded-lg elegant-border">
                 <div class="card-header bg-white py-3 border-bottom">
                     <h3 class="card-title font-weight-bold text-dark mb-0">
@@ -506,7 +516,17 @@
                                             @endif
                                         </td>
                                         <td>
-                                            {{ !empty($filing['filed_at']) ? \Carbon\Carbon::parse($filing['filed_at'])->format('d M Y') : '-' }}
+                                            @php
+                                                $displayFiledDate = '-';
+                                                if (!empty($filing['filed_at'])) {
+                                                    try {
+                                                        $displayFiledDate = \Carbon\Carbon::parse($filing['filed_at'])->format('d M Y');
+                                                    } catch (\Exception $e) {
+                                                        $displayFiledDate = $filing['filed_at'];
+                                                    }
+                                                }
+                                            @endphp
+                                            {{ $displayFiledDate }}
                                         </td>
                                         <td>
                                             <span class="font-weight-bold font-monospace text-dark">{{ $filing['arn'] ?? '-' }}</span>
@@ -522,7 +542,13 @@
                                         </td>
                                         <td class="text-center">
                                             <button type="button" class="btn btn-sm btn-outline-primary px-2 py-1 font-weight-bold"
-                                                onclick="openGstMonthModal('{{ $filing['month_key'] }}', '{{ $filing['month_label'] }}', '{{ $filing['status'] }}', '{{ $filing['filed_at'] ?? '' }}', '{{ $filing['arn'] ?? '' }}', '{{ e($filing['notes'] ?? '') }}')">
+                                                data-month-key="{{ $filing['month_key'] }}"
+                                                data-month-label="{{ $filing['month_label'] }}"
+                                                data-status="{{ $filing['status'] }}"
+                                                data-filed-at="{{ !empty($filing['filed_at']) ? substr($filing['filed_at'], 0, 10) : '' }}"
+                                                data-arn="{{ $filing['arn'] ?? '' }}"
+                                                data-notes="{{ $filing['notes'] ?? '' }}"
+                                                onclick="openGstMonthModal(this)">
                                                 <i class="fas fa-edit mr-1"></i> Update
                                             </button>
                                         </td>
@@ -545,7 +571,7 @@
                                 <h5 class="modal-title font-weight-bold text-dark" id="updateGstMonthModalTitle">
                                     <i class="fas fa-calendar-alt text-primary mr-2"></i> Update Monthly GST Filing (<span id="modalGstMonthLabel"></span>)
                                 </h5>
-                                <button type="button" class="close text-muted" data-dismiss="modal" aria-label="Close">
+                                <button type="button" class="close text-muted" data-dismiss="modal" onclick="closeGstMonthModal()" aria-label="Close">
                                     <span aria-hidden="true">&times;</span>
                                 </button>
                             </div>
@@ -578,7 +604,7 @@
                                 </div>
                             </div>
                             <div class="modal-footer bg-light px-4 py-3 border-top d-flex justify-content-between">
-                                <button type="button" class="btn btn-outline-secondary font-weight-bold rounded-lg px-3" data-dismiss="modal">Cancel</button>
+                                <button type="button" class="btn btn-outline-secondary font-weight-bold rounded-lg px-3" data-dismiss="modal" onclick="closeGstMonthModal()">Cancel</button>
                                 <button type="submit" class="btn btn-success font-weight-bold rounded-lg px-4 shadow-sm">
                                     <i class="fas fa-save mr-1"></i> Save Month Status
                                 </button>
@@ -589,13 +615,19 @@
             </div>
 
             <script>
-                function openGstMonthModal(monthKey, monthLabel, status, filedAt, arn, notes) {
+                function openGstMonthModal(trigger) {
+                    var d = trigger.dataset || {};
+                    var monthKey = d.monthKey || '';
+                    var monthLabel = d.monthLabel || '';
+                    var status = d.status || 'PENDING';
+                    var filedAt = d.filedAt || '';
+                    var arn = d.arn || '';
+                    var notes = d.notes || '';
+
                     document.getElementById('modalGstMonthKey').value = monthKey;
                     document.getElementById('modalGstMonthLabel').textContent = monthLabel;
                     document.getElementById('modalGstStatus').value = status;
-                    if (filedAt) {
-                        document.getElementById('modalGstFiledAt').value = filedAt.split('T')[0];
-                    }
+                    document.getElementById('modalGstFiledAt').value = filedAt ? filedAt.split('T')[0] : '';
                     document.getElementById('modalGstArn').value = arn;
                     document.getElementById('modalGstNotes').value = notes;
 
@@ -607,6 +639,19 @@
                             modal.classList.add('show');
                             modal.style.display = 'block';
                             document.body.classList.add('modal-open');
+                        }
+                    }
+                }
+
+                function closeGstMonthModal() {
+                    if (window.jQuery && typeof $('#updateGstMonthModal').modal === 'function') {
+                        $('#updateGstMonthModal').modal('hide');
+                    } else {
+                        var modal = document.getElementById('updateGstMonthModal');
+                        if (modal) {
+                            modal.classList.remove('show');
+                            modal.style.display = 'none';
+                            document.body.classList.remove('modal-open');
                         }
                     }
                 }

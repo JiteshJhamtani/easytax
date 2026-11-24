@@ -470,7 +470,14 @@
                                     $primaryField = $app->service->primary_data_field ?? 'pan_number';
                                     $primaryVal = $formData[$primaryField] ?? ($formData['applicant_name'] ?? ($formData['pan_number'] ?? null));
                                     if (is_array($primaryVal)) {
-                                        $primaryVal = implode(', ', $primaryVal);
+                                        $hasNested = false;
+                                        foreach ($primaryVal as $item) {
+                                            if (is_array($item) || is_object($item)) {
+                                                $hasNested = true;
+                                                break;
+                                            }
+                                        }
+                                        $primaryVal = $hasNested ? json_encode($primaryVal, JSON_UNESCAPED_UNICODE) : implode(', ', $primaryVal);
                                     }
                                 @endphp
                                 <tr>

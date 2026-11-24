@@ -226,7 +226,18 @@ class ApplicationController extends Controller
                 if (! $value) {
                     return '<span class="text-muted text-xs font-italic">N/A</span>';
                 }
-                $displayVal = is_array($value) ? implode(', ', $value) : (string) $value;
+                if (is_array($value)) {
+                    $hasNested = false;
+                    foreach ($value as $item) {
+                        if (is_array($item) || is_object($item)) {
+                            $hasNested = true;
+                            break;
+                        }
+                    }
+                    $displayVal = $hasNested ? json_encode($value, JSON_UNESCAPED_UNICODE) : implode(', ', $value);
+                } else {
+                    $displayVal = (string) $value;
+                }
 
                 return '<span class="font-weight-bold text-dark">'.e($displayVal).'</span>';
             })
@@ -641,7 +652,7 @@ class ApplicationController extends Controller
     public function updateStatus(Request $request, Application $application)
     {
         $request->validate([
-            'status' => 'required|string|in:IN_PROGRESS,E_FILING,OTP_VERIFICATION,COMPLETED',
+            'status' => 'required|string|in:IN_PROGRESS,E_FILING,OTP_VERIFICATION,COMPLETED,UNDER_REVIEW,DOCUMENTS_REQUIRED,REJECTED,CANCELLED,SUBMITTED',
         ]);
 
         DB::transaction(function () use ($application, $request) {
@@ -1096,22 +1107,51 @@ class ApplicationController extends Controller
         $filings = $application->gst_monthly_filings;
 
         $updatedFilings = [];
+        $found = false;
         foreach ($filings as $filing) {
             if ($filing['month_key'] === $validated['month_key']) {
+                $found = true;
                 $filing['status'] = $validated['status'];
-                $filing['filed_at'] = $validated['filed_at'] ?? $filing['filed_at'];
-                $filing['arn'] = $validated['arn'] ?? $filing['arn'];
-                $filing['notes'] = $validated['notes'] ?? $filing['notes'];
+                $filing['filed_at'] = $validated['filed_at'] ?: ($validated['status'] === 'FILED' ? now()->format('Y-m-d') : null);
+                $filing['arn'] = $validated['arn'] ?? null;
+                $filing['notes'] = $validated['notes'] ?? null;
 
                 if ($request->hasFile('receipt')) {
                     $media = $application->addMediaFromRequest('receipt')
                         ->usingFileName('gst_'.$validated['month_key'].'_receipt_'.$application->id.'.'.$request->file('receipt')->getClientOriginalExtension())
-                        ->toMediaCollection('gst_monthly_receipts');
+                        ->toMediaCollection('gst_monthly_receipts', 'private');
                     $filing['media_id'] = $media->id;
                     $filing['media_url'] = $media->getUrl();
                 }
             }
             $updatedFilings[] = $filing;
+        }
+
+        if (! $found) {
+            $monthLabel = null;
+            try {
+                $monthLabel = Carbon::createFromFormat('Y-m', $validated['month_key'])->format('F Y');
+            } catch (\Exception $e) {
+                $monthLabel = $validated['month_key'];
+            }
+            $newFiling = [
+                'month_key' => $validated['month_key'],
+                'month_label' => $monthLabel,
+                'status' => $validated['status'],
+                'filed_at' => $validated['filed_at'] ?: ($validated['status'] === 'FILED' ? now()->format('Y-m-d') : null),
+                'arn' => $validated['arn'] ?? null,
+                'notes' => $validated['notes'] ?? null,
+                'media_id' => null,
+                'media_url' => null,
+            ];
+            if ($request->hasFile('receipt')) {
+                $media = $application->addMediaFromRequest('receipt')
+                    ->usingFileName('gst_'.$validated['month_key'].'_receipt_'.$application->id.'.'.$request->file('receipt')->getClientOriginalExtension())
+                    ->toMediaCollection('gst_monthly_receipts', 'private');
+                $newFiling['media_id'] = $media->id;
+                $newFiling['media_url'] = $media->getUrl();
+            }
+            $updatedFilings[] = $newFiling;
         }
 
         $formData['gst_monthly_filings'] = $updatedFilings;
