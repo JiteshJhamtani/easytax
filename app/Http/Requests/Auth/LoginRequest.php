@@ -2,10 +2,12 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Models\AgentRequest;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -44,6 +46,25 @@ class LoginRequest extends FormRequest
 
         if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());
+
+            $latestRequest = AgentRequest::query()
+                ->where('email', Str::lower(trim((string) $this->input('email'))))
+                ->latest('id')
+                ->first();
+
+            if ($latestRequest && Hash::check((string) $this->input('password'), $latestRequest->password)) {
+                if ($latestRequest->isPending()) {
+                    throw ValidationException::withMessages([
+                        'email' => 'Your agent registration is pending admin approval. You will receive an email once approved.',
+                    ]);
+                }
+
+                if ($latestRequest->isRejected()) {
+                    throw ValidationException::withMessages([
+                        'email' => 'Your agent registration request was declined. Please contact support for assistance.',
+                    ]);
+                }
+            }
 
             throw ValidationException::withMessages([
                 'email' => trans('auth.failed'),

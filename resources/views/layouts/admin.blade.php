@@ -359,6 +359,11 @@
             Agents
             @if(request()->is('admin/agents*'))<span class="sb-item__dot"></span>@endif
         </a>
+        <a href="{{ route('admin.agent-requests.index') }}" class="sb-item {{ request()->routeIs('admin.agent-requests.*') ? 'active' : '' }}" data-label="Agent Requests">
+            <span class="sb-item__icon"><i class="fas fa-user-check"></i></span>
+            Agent Requests
+            @if(request()->routeIs('admin.agent-requests.*'))<span class="sb-item__dot"></span>@endif
+        </a>
         <a href="{{ route('admin.team.index') }}" class="sb-item {{ request()->routeIs('admin.team.*') ? 'active' : '' }}" data-label="Team Members">
             <span class="sb-item__icon"><i class="fas fa-user-shield"></i></span>
             Team

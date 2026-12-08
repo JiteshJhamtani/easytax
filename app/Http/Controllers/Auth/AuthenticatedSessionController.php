@@ -41,17 +41,17 @@ class AuthenticatedSessionController extends Controller
 
         // 1. Admins go to the main dashboard
         if ($user->isAdmin()) {
-            return redirect()->route('admin.dashboard');
+            return redirect()->intended(route('admin.dashboard', absolute: false));
         }
         // 2. Marketers go strictly to their Leads page
         elseif ($role === 'MARKETER') {
-            return redirect()->route('marketer.dashboard');
+            return redirect()->intended(route('marketer.dashboard', absolute: false));
         } elseif ($role === 'TEAM') {
-            return redirect()->route('team.dashboard');
+            return redirect()->intended(route('team.dashboard', absolute: false));
         }
 
         // 3. Agents go to the agent dashboard
-        return redirect()->route('agent.dashboard');
+        return redirect()->intended(route('agent.dashboard', absolute: false));
     }
 
     /**

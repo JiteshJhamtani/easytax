@@ -3,6 +3,7 @@
 use App\Enums\ApplicationStatus;
 use App\Enums\PaymentStatus;
 use App\Http\Controllers\Admin\AgentController;
+use App\Http\Controllers\Admin\AgentRequestController;
 use App\Http\Controllers\Admin\ApplicationController as AdminApplicationController;
 use App\Http\Controllers\Admin\BulkPasswordController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
@@ -28,6 +29,7 @@ use App\Http\Controllers\Auth\ConfirmablePasswordController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
+use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Front\ApplicationController;
 use App\Http\Controllers\Front\PageController;
 use App\Http\Controllers\Front\ServiceController;
@@ -98,6 +100,13 @@ Route::middleware('guest')->group(function () {
     Route::post('login', [AuthenticatedSessionController::class, 'store'])
         ->middleware('throttle:login')
         ->name('login.store');
+
+    Route::get('register', [RegisteredUserController::class, 'create'])
+        ->name('register');
+
+    Route::post('register', [RegisteredUserController::class, 'store'])
+        ->middleware('throttle:register')
+        ->name('register.store');
 });
 
 Route::middleware('auth')->group(function () {
@@ -438,6 +447,28 @@ Route::middleware(['auth', 'admin', 'sidebar'])->prefix('admin')->name('admin.')
 
     Route::post('/agents/{id}/restore', [AgentController::class, 'restore'])
         ->name('agents.restore');
+
+    /*
+    |--------------------------------------------------------------------------
+    | Agent Registration Requests (Approval Queue)
+    |--------------------------------------------------------------------------
+    */
+
+    Route::get('/agent-requests', [AgentRequestController::class, 'index'])
+        ->name('agent-requests.index');
+
+    Route::post('/agent-requests/settings', [AgentRequestController::class, 'updateSettings'])
+        ->name('agent-requests.settings');
+
+    Route::get('/agent-requests/{agentRequest}/review', [AgentRequestController::class, 'review'])
+        ->middleware('signed')
+        ->name('agent-requests.review');
+
+    Route::post('/agent-requests/{agentRequest}/approve', [AgentRequestController::class, 'approve'])
+        ->name('agent-requests.approve');
+
+    Route::post('/agent-requests/{agentRequest}/reject', [AgentRequestController::class, 'reject'])
+        ->name('agent-requests.reject');
 
     /*
     |--------------------------------------------------------------------------

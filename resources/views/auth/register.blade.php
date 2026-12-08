@@ -1,7 +1,7 @@
 <x-guest-layout>
     <div class="mb-8 text-center">
         <h1 class="text-2xl font-bold mb-1 text-[#182b49] dark:text-white">Create Account</h1>
-        <p class="text-[15px] text-[#8ba3b5] dark:text-gray-400">Join the Agent Portal</p>
+        <p class="text-[15px] text-[#8ba3b5] dark:text-gray-400">Join the Agent Portal (Requires Admin Approval)</p>
     </div>
     
     <form id="authForm" method="POST" action="{{ route('register') }}" class="space-y-4">
