@@ -15,26 +15,32 @@ function uniqueTestEmail(string $prefix = 'user', string $domain = 'gmail.com'):
     return strtolower($prefix.'.'.Str::random(10).'@'.$domain);
 }
 
-test('login page links to registration and register page renders', function () {
+test('login page links to registration and register page renders passwordless fields', function () {
     $this->get('/login')
         ->assertSuccessful()
         ->assertSee(route('register'));
 
     $this->get('/register')
         ->assertSuccessful()
-        ->assertSee('Create Account');
+        ->assertSee('Create Agent Account')
+        ->assertSee('name="name"', false)
+        ->assertSee('name="email"', false)
+        ->assertSee('name="mobile_number"', false)
+        ->assertDontSee('name="password"', false);
 });
 
-test('guest registration creates pending request and emails main admins without creating user yet', function () {
+test('guest registration creates pending request and emails main admins and configured mail from address', function () {
+    config(['mail.from.address' => 'easytaxofficialemail@gmail.com']);
+
     $admin = User::factory()->create([
         'role' => 'ADMIN',
-        'email' => uniqueTestEmail('mainadmin'),
+        'email' => uniqueTestEmail('mainadmin', 'easytax.live'),
         'is_active' => true,
     ]);
 
     $subAdmin = User::factory()->create([
         'role' => 'SUB-ADMIN',
-        'email' => uniqueTestEmail('subadmin'),
+        'email' => uniqueTestEmail('subadmin', 'easytax.live'),
         'is_active' => true,
     ]);
 
@@ -45,8 +51,7 @@ test('guest registration creates pending request and emails main admins without 
     $response = $this->post('/register', [
         'name' => 'Rahul Sharma',
         'email' => strtoupper($applicantEmail),
-        'password' => 'secret123',
-        'password_confirmation' => 'secret123',
+        'mobile_number' => '9876543210',
     ]);
 
     $response->assertRedirect(route('login', absolute: false));
@@ -55,11 +60,16 @@ test('guest registration creates pending request and emails main admins without 
     $agentRequest = AgentRequest::where('email', $applicantEmail)->first();
     expect($agentRequest)->not->toBeNull();
     expect($agentRequest->status)->toBe(AgentRequest::STATUS_PENDING);
-    expect(Hash::check('secret123', $agentRequest->password))->toBeTrue();
+    expect($agentRequest->mobile_number)->toBe('9876543210');
+    expect($agentRequest->password)->toBeNull();
     expect(User::where('email', $applicantEmail)->exists())->toBeFalse();
 
     Mail::assertSent(AgentApprovalRequestMail::class, function (AgentApprovalRequestMail $mail) use ($admin) {
         return $mail->hasTo($admin->email);
+    });
+
+    Mail::assertSent(AgentApprovalRequestMail::class, function (AgentApprovalRequestMail $mail) {
+        return $mail->hasTo('easytaxofficialemail@gmail.com');
     });
 
     Mail::assertNotSent(AgentApprovalRequestMail::class, function (AgentApprovalRequestMail $mail) use ($subAdmin) {
@@ -67,7 +77,7 @@ test('guest registration creates pending request and emails main admins without 
     });
 });
 
-test('duplicate user email or pending request email cannot register again', function () {
+test('duplicate user email, pending request email, or invalid mobile cannot register', function () {
     $existingEmail = uniqueTestEmail('existing');
     $pendingEmail = uniqueTestEmail('pending');
 
@@ -78,23 +88,24 @@ test('duplicate user email or pending request email cannot register again', func
     $this->post('/register', [
         'name' => 'Existing User',
         'email' => $existingEmail,
-        'password' => 'secret123',
-        'password_confirmation' => 'secret123',
     ])->assertSessionHasErrors('email');
 
     AgentRequest::create([
         'name' => 'Pending User',
         'email' => $pendingEmail,
-        'password' => Hash::make('secret123'),
         'status' => AgentRequest::STATUS_PENDING,
     ]);
 
     $this->post('/register', [
         'name' => 'Pending User Two',
         'email' => $pendingEmail,
-        'password' => 'secret123',
-        'password_confirmation' => 'secret123',
     ])->assertSessionHasErrors('email');
+
+    $this->post('/register', [
+        'name' => 'Bad Mobile',
+        'email' => uniqueTestEmail('badmobile'),
+        'mobile_number' => 'abc',
+    ])->assertSessionHasErrors('mobile_number');
 
     Mail::assertNothingSent();
 });
@@ -106,13 +117,12 @@ test('pending and rejected applicants get clear message when trying to log in', 
     AgentRequest::create([
         'name' => 'Pending Agent',
         'email' => $waitingEmail,
-        'password' => Hash::make('secret123'),
         'status' => AgentRequest::STATUS_PENDING,
     ]);
 
     $this->post('/login', [
         'email' => $waitingEmail,
-        'password' => 'secret123',
+        'password' => 'anything123',
     ])->assertSessionHasErrors('email');
 
     expect(session('errors')->first('email'))->toContain('pending admin approval');
@@ -120,25 +130,23 @@ test('pending and rejected applicants get clear message when trying to log in', 
     AgentRequest::create([
         'name' => 'Declined Agent',
         'email' => $declinedEmail,
-        'password' => Hash::make('secret123'),
         'status' => AgentRequest::STATUS_REJECTED,
     ]);
 
     $this->post('/login', [
         'email' => $declinedEmail,
-        'password' => 'secret123',
+        'password' => 'anything123',
     ])->assertSessionHasErrors('email');
 
     expect(session('errors')->first('email'))->toContain('declined');
     $this->assertGuest();
 });
 
-test('sub-admin and non-admin roles cannot access or approve agent requests', function (string $role) {
+test('sub-admin and non-admin roles cannot access, approve, reject, or test email on agent requests', function (string $role) {
     $actor = User::factory()->create(['role' => $role, 'is_active' => true]);
     $agentRequest = AgentRequest::create([
         'name' => 'Test Applicant',
         'email' => uniqueTestEmail('applicant'),
-        'password' => Hash::make('secret123'),
         'status' => AgentRequest::STATUS_PENDING,
     ]);
 
@@ -153,6 +161,10 @@ test('sub-admin and non-admin roles cannot access or approve agent requests', fu
     $this->actingAs($actor)
         ->post(route('admin.agent-requests.reject', $agentRequest))
         ->assertForbidden();
+
+    $this->actingAs($actor)
+        ->post(route('admin.agent-requests.test-email'), ['test_email' => 'someone@gmail.com'])
+        ->assertForbidden();
 })->with([
     'sub-admin' => 'SUB-ADMIN',
     'agent' => 'AGENT',
@@ -160,7 +172,7 @@ test('sub-admin and non-admin roles cannot access or approve agent requests', fu
     'marketer' => 'MARKETER',
 ]);
 
-test('admin can open signed review link from email and approve agent who can then login', function () {
+test('admin approval generates password, emails it to agent, and agent can log in with emailed password', function () {
     $admin = User::factory()->create([
         'role' => 'ADMIN',
         'email' => uniqueTestEmail('bossadmin'),
@@ -174,8 +186,7 @@ test('admin can open signed review link from email and approve agent who can the
     $this->post('/register', [
         'name' => 'Anita Verma',
         'email' => $applicantEmail,
-        'password' => 'agentpass123',
-        'password_confirmation' => 'agentpass123',
+        'mobile_number' => '9812345678',
     ])->assertRedirect(route('login', absolute: false));
 
     $reviewUrl = null;
@@ -191,8 +202,9 @@ test('admin can open signed review link from email and approve agent who can the
 
     expect($reviewUrl)->not->toBeNull();
 
-    // Tampered token or unsigned route must be forbidden
     $agentRequest = AgentRequest::where('email', $applicantEmail)->firstOrFail();
+
+    // Tampered token must be forbidden
     $this->actingAs($admin)
         ->get(route('admin.agent-requests.review', ['agentRequest' => $agentRequest->id, 'token' => 'invalid']))
         ->assertForbidden();
@@ -207,7 +219,8 @@ test('admin can open signed review link from email and approve agent who can the
     // Admin approves
     $this->actingAs($admin)
         ->post(route('admin.agent-requests.approve', $agentRequest))
-        ->assertRedirect(route('admin.agent-requests.index'));
+        ->assertRedirect(route('admin.agent-requests.index'))
+        ->assertSessionHas('success');
 
     $agentRequest->refresh();
     expect($agentRequest->status)->toBe(AgentRequest::STATUS_APPROVED);
@@ -217,11 +230,22 @@ test('admin can open signed review link from email and approve agent who can the
     expect($agent)->not->toBeNull();
     expect(strtoupper((string) $agent->role))->toBe('AGENT');
     expect($agent->is_active)->toBeTrue();
+    expect($agent->mobile_number)->toBe('9812345678');
     expect($agent->agent_code)->toStartWith('AGT-');
 
-    Mail::assertSent(AgentApprovedMail::class, function (AgentApprovedMail $mail) use ($agent) {
-        return $mail->hasTo($agent->email) && $mail->agent->id === $agent->id;
+    $emailedPassword = null;
+    Mail::assertSent(AgentApprovedMail::class, function (AgentApprovedMail $mail) use ($agent, &$emailedPassword) {
+        if ($mail->hasTo($agent->email) && $mail->agent->id === $agent->id) {
+            $emailedPassword = $mail->plainPassword;
+
+            return true;
+        }
+
+        return false;
     });
+
+    expect($emailedPassword)->toBeString()->toHaveLength(10);
+    expect(Hash::check($emailedPassword, $agent->password))->toBeTrue();
 
     // Double approval is safely rejected
     $this->actingAs($admin)
@@ -229,12 +253,12 @@ test('admin can open signed review link from email and approve agent who can the
         ->assertRedirect(route('admin.agent-requests.index'))
         ->assertSessionHas('error');
 
-    // Logout admin and log in as newly approved agent with chosen password
+    // Logout admin and log in as newly approved agent with the emailed password
     $this->post('/logout');
 
     $loginResponse = $this->post('/login', [
         'email' => $applicantEmail,
-        'password' => 'agentpass123',
+        'password' => $emailedPassword,
     ]);
 
     $this->assertAuthenticatedAs($agent);
@@ -248,7 +272,6 @@ test('admin can reject pending request and applicant receives rejection email wi
     $agentRequest = AgentRequest::create([
         'name' => 'Rejected User',
         'email' => $rejectEmail,
-        'password' => Hash::make('secret123'),
         'status' => AgentRequest::STATUS_PENDING,
     ]);
 
@@ -294,11 +317,38 @@ test('configured extra admin approval email receives notification', function () 
     $this->post('/register', [
         'name' => 'Karan Mehta',
         'email' => $applicantEmail,
-        'password' => 'secret123',
-        'password_confirmation' => 'secret123',
     ])->assertRedirect(route('login', absolute: false));
 
     Mail::assertSent(AgentApprovalRequestMail::class, function (AgentApprovalRequestMail $mail) use ($extraAdminEmail) {
         return $mail->hasTo($extraAdminEmail);
     });
+});
+
+test('admin send test email endpoint succeeds and surfaces smtp errors in ui', function () {
+    $admin = User::factory()->create([
+        'role' => 'ADMIN',
+        'email' => uniqueTestEmail('smtpadmin', 'easytax.live'),
+        'is_active' => true,
+    ]);
+
+    Mail::fake();
+
+    $this->actingAs($admin)
+        ->post(route('admin.agent-requests.test-email'), [
+            'test_email' => 'easytaxofficialemail@gmail.com',
+        ])
+        ->assertRedirect(route('admin.agent-requests.index'))
+        ->assertSessionHas('success');
+
+    // Simulate SMTP failure
+    Mail::shouldReceive('raw')->once()->andThrow(new RuntimeException('535-5.7.8 Username and Password not accepted'));
+
+    $this->actingAs($admin)
+        ->post(route('admin.agent-requests.test-email'), [
+            'test_email' => 'easytaxofficialemail@gmail.com',
+        ])
+        ->assertRedirect(route('admin.agent-requests.index'))
+        ->assertSessionHas('error');
+
+    expect(session('error'))->toContain('535-5.7.8 Username and Password not accepted');
 });

@@ -22,7 +22,7 @@ class AgentRegistrationService
     /**
      * Create a pending agent registration request and notify admins by email.
      *
-     * @param  array{name: string, email: string, password: string}  $data
+     * @param  array{name: string, email: string, mobile_number?: string|null}  $data
      */
     public function submitRequest(array $data): AgentRequest
     {
@@ -32,7 +32,8 @@ class AgentRegistrationService
         $agentRequest = AgentRequest::create([
             'name' => $data['name'],
             'email' => Str::lower($data['email']),
-            'password' => Hash::make($data['password']),
+            'mobile_number' => $data['mobile_number'] ?? null,
+            'password' => null,
             'status' => AgentRequest::STATUS_PENDING,
             'token_hash' => hash('sha256', $plainToken),
             'token_expires_at' => $expiresAt,
@@ -61,11 +62,15 @@ class AgentRegistrationService
     }
 
     /**
-     * Approve a pending agent request, create the active agent user, and email the agent.
+     * Approve a pending agent request, generate a password, create the active agent user, and email credentials.
+     *
+     * @return array{agent: User, mail_error: string|null}
      */
-    public function approve(AgentRequest $agentRequest, User $reviewer): User
+    public function approve(AgentRequest $agentRequest, User $reviewer): array
     {
-        $agent = DB::transaction(function () use ($agentRequest, $reviewer): User {
+        $plainPassword = Str::password(10, letters: true, numbers: true, symbols: false);
+
+        $agent = DB::transaction(function () use ($agentRequest, $reviewer, $plainPassword): User {
             $locked = AgentRequest::whereKey($agentRequest->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -82,7 +87,8 @@ class AgentRegistrationService
                 'agent_code' => AgentCodeService::generate(),
                 'name' => $locked->name,
                 'email' => $locked->email,
-                'password' => $locked->password,
+                'mobile_number' => $locked->mobile_number,
+                'password' => Hash::make($plainPassword),
                 'role' => 'agent',
                 'is_active' => true,
                 'email_verified_at' => now(),
@@ -100,19 +106,26 @@ class AgentRegistrationService
             return $agent;
         });
 
+        $mailError = null;
         try {
-            Mail::to($agent->email)->send(new AgentApprovedMail($agent));
+            Mail::to($agent->email)->send(new AgentApprovedMail($agent, $plainPassword));
         } catch (Throwable $e) {
-            Log::error("Failed sending agent approval confirmation email to {$agent->email} for user #{$agent->id}: ".$e->getMessage());
+            $mailError = $e->getMessage();
+            Log::error("Failed sending agent credentials email to {$agent->email} for user #{$agent->id}: ".$mailError);
         }
 
-        return $agent;
+        return [
+            'agent' => $agent,
+            'mail_error' => $mailError,
+        ];
     }
 
     /**
      * Reject a pending agent request and optionally notify the applicant.
+     *
+     * @return array{request: AgentRequest, mail_error: string|null}
      */
-    public function reject(AgentRequest $agentRequest, User $reviewer, ?string $reason = null): AgentRequest
+    public function reject(AgentRequest $agentRequest, User $reviewer, ?string $reason = null): array
     {
         $updated = DB::transaction(function () use ($agentRequest, $reviewer, $reason): AgentRequest {
             $locked = AgentRequest::whereKey($agentRequest->id)
@@ -135,13 +148,40 @@ class AgentRegistrationService
             return $locked->fresh();
         });
 
+        $mailError = null;
         try {
             Mail::to($updated->email)->send(new AgentRejectedMail($updated));
         } catch (Throwable $e) {
-            Log::error("Failed sending agent rejection email to {$updated->email} for request #{$updated->id}: ".$e->getMessage());
+            $mailError = $e->getMessage();
+            Log::error("Failed sending agent rejection email to {$updated->email} for request #{$updated->id}: ".$mailError);
         }
 
-        return $updated;
+        return [
+            'request' => $updated,
+            'mail_error' => $mailError,
+        ];
+    }
+
+    /**
+     * Send a test email to verify SMTP delivery and return an error message if it fails.
+     */
+    public function sendTestEmail(string $recipientEmail): ?string
+    {
+        try {
+            Mail::raw(
+                'This is a test email from EasyTax Agent Portal to confirm your SMTP settings are working.',
+                function ($message) use ($recipientEmail): void {
+                    $message->to($recipientEmail)
+                        ->subject('EasyTax SMTP Test Email');
+                }
+            );
+
+            return null;
+        } catch (Throwable $e) {
+            Log::error("SMTP test email failed for {$recipientEmail}: ".$e->getMessage());
+
+            return $e->getMessage();
+        }
     }
 
     public function hasValidReviewToken(AgentRequest $agentRequest, ?string $plainToken): bool
@@ -164,6 +204,18 @@ class AgentRegistrationService
      */
     public function resolveAdminRecipients(): array
     {
+        $recipients = [];
+
+        $configuredEmail = Setting::get('agent_approval_admin_email');
+        if (is_string($configuredEmail) && filter_var(trim($configuredEmail), FILTER_VALIDATE_EMAIL)) {
+            $recipients[] = Str::lower(trim($configuredEmail));
+        }
+
+        $fromAddress = config('mail.from.address');
+        if (is_string($fromAddress) && filter_var($fromAddress, FILTER_VALIDATE_EMAIL) && $fromAddress !== 'hello@example.com') {
+            $recipients[] = Str::lower(trim($fromAddress));
+        }
+
         $adminEmails = User::query()
             ->where('is_active', true)
             ->whereIn(DB::raw('UPPER(role)'), ['ADMIN', 'SUPER_ADMIN'])
@@ -172,20 +224,6 @@ class AgentRegistrationService
             ->map(fn ($email) => Str::lower(trim($email)))
             ->all();
 
-        $configuredEmail = Setting::get('agent_approval_admin_email');
-        if (is_string($configuredEmail) && filter_var(trim($configuredEmail), FILTER_VALIDATE_EMAIL)) {
-            $adminEmails[] = Str::lower(trim($configuredEmail));
-        }
-
-        $recipients = array_values(array_unique($adminEmails));
-
-        if (empty($recipients)) {
-            $fallback = config('mail.from.address');
-            if (is_string($fallback) && filter_var($fallback, FILTER_VALIDATE_EMAIL) && $fallback !== 'hello@example.com') {
-                $recipients[] = Str::lower(trim($fallback));
-            }
-        }
-
-        return $recipients;
+        return array_values(array_unique(array_merge($recipients, $adminEmails)));
     }
 }

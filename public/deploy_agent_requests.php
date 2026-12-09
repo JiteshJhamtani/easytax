@@ -65,7 +65,8 @@ try {
             $table->id();
             $table->string('name');
             $table->string('email')->index();
-            $table->string('password');
+            $table->string('mobile_number', 20)->nullable();
+            $table->string('password')->nullable();
             $table->string('status', 20)->default('PENDING')->index();
             $table->string('token_hash', 64)->nullable();
             $table->timestamp('token_expires_at')->nullable();
@@ -77,7 +78,14 @@ try {
         });
         $log('Created agent_requests table directly via Schema fallback.', 'ok');
     } else {
-        $log('Verified agent_requests table exists.', 'ok');
+        Schema::table('agent_requests', function (Blueprint $table) use ($log): void {
+            if (! Schema::hasColumn('agent_requests', 'mobile_number')) {
+                $table->string('mobile_number', 20)->nullable()->after('email');
+                $log('Added mobile_number column to agent_requests.', 'ok');
+            }
+            $table->string('password')->nullable()->change();
+        });
+        $log('Verified agent_requests table and columns.', 'ok');
     }
 
     Artisan::call('optimize:clear');

@@ -58,13 +58,15 @@ class AgentRequestController extends Controller implements HasMiddleware
 
         $notificationRecipients = $this->registrationService->resolveAdminRecipients();
         $configuredApprovalEmail = Setting::get('agent_approval_admin_email', '');
+        $defaultTestEmail = $notificationRecipients[0] ?? (string) config('mail.from.address');
 
         return view('admin.agent_requests.index', compact(
             'requests',
             'statusFilter',
             'counts',
             'notificationRecipients',
-            'configuredApprovalEmail'
+            'configuredApprovalEmail',
+            'defaultTestEmail'
         ));
     }
 
@@ -85,16 +87,24 @@ class AgentRequestController extends Controller implements HasMiddleware
     public function approve(AgentRequest $agentRequest): RedirectResponse
     {
         try {
-            $agent = $this->registrationService->approve($agentRequest, auth()->user());
+            $result = $this->registrationService->approve($agentRequest, auth()->user());
         } catch (InvalidArgumentException $e) {
             return redirect()
                 ->route('admin.agent-requests.index')
                 ->with('error', $e->getMessage());
         }
 
+        $agent = $result['agent'];
+
+        if ($result['mail_error'] !== null) {
+            return redirect()
+                ->route('admin.agent-requests.index')
+                ->with('warning', "Agent {$agent->name} ({$agent->agent_code}) was approved, but sending the credentials email to {$agent->email} failed: {$result['mail_error']}");
+        }
+
         return redirect()
             ->route('admin.agent-requests.index')
-            ->with('success', "Agent {$agent->name} ({$agent->agent_code}) approved and confirmation email sent to {$agent->email}.");
+            ->with('success', "Agent {$agent->name} ({$agent->agent_code}) approved and login credentials sent to {$agent->email}.");
     }
 
     public function reject(Request $request, AgentRequest $agentRequest): RedirectResponse
@@ -104,11 +114,17 @@ class AgentRequestController extends Controller implements HasMiddleware
         ]);
 
         try {
-            $this->registrationService->reject($agentRequest, auth()->user(), $validated['rejection_reason'] ?? null);
+            $result = $this->registrationService->reject($agentRequest, auth()->user(), $validated['rejection_reason'] ?? null);
         } catch (InvalidArgumentException $e) {
             return redirect()
                 ->route('admin.agent-requests.index')
                 ->with('error', $e->getMessage());
+        }
+
+        if ($result['mail_error'] !== null) {
+            return redirect()
+                ->route('admin.agent-requests.index')
+                ->with('warning', "Agent registration for {$agentRequest->email} was rejected, but sending the email failed: {$result['mail_error']}");
         }
 
         return redirect()
@@ -127,5 +143,24 @@ class AgentRequestController extends Controller implements HasMiddleware
         return redirect()
             ->route('admin.agent-requests.index')
             ->with('success', 'Approval notification email setting updated.');
+    }
+
+    public function testEmail(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'test_email' => ['required', 'email', 'max:255'],
+        ]);
+
+        $error = $this->registrationService->sendTestEmail($validated['test_email']);
+
+        if ($error !== null) {
+            return redirect()
+                ->route('admin.agent-requests.index')
+                ->with('error', "SMTP Test Failed for {$validated['test_email']}: {$error}");
+        }
+
+        return redirect()
+            ->route('admin.agent-requests.index')
+            ->with('success', "Test email sent successfully to {$validated['test_email']}!");
     }
 }

@@ -25,6 +25,6 @@ class RegisteredUserController extends Controller
 
         return redirect()
             ->route('login')
-            ->with('status', 'Registration submitted! An administrator will review your request and email you once your agent account is approved.');
+            ->with('status', 'Registration submitted! Once the admin approves your request, your login password will be sent to your email.');
     }
 }

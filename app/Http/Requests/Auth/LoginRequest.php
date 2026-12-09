@@ -52,10 +52,10 @@ class LoginRequest extends FormRequest
                 ->latest('id')
                 ->first();
 
-            if ($latestRequest && Hash::check((string) $this->input('password'), $latestRequest->password)) {
+            if ($latestRequest && ($latestRequest->password === null || Hash::check((string) $this->input('password'), $latestRequest->password))) {
                 if ($latestRequest->isPending()) {
                     throw ValidationException::withMessages([
-                        'email' => 'Your agent registration is pending admin approval. You will receive an email once approved.',
+                        'email' => 'Your agent registration is pending admin approval. You will receive your login password via email once approved.',
                     ]);
                 }
 

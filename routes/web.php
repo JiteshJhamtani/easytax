@@ -460,6 +460,9 @@ Route::middleware(['auth', 'admin', 'sidebar'])->prefix('admin')->name('admin.')
     Route::post('/agent-requests/settings', [AgentRequestController::class, 'updateSettings'])
         ->name('agent-requests.settings');
 
+    Route::post('/agent-requests/test-email', [AgentRequestController::class, 'testEmail'])
+        ->name('agent-requests.test-email');
+
     Route::get('/agent-requests/{agentRequest}/review', [AgentRequestController::class, 'review'])
         ->middleware('signed')
         ->name('agent-requests.review');

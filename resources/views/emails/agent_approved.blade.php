@@ -28,18 +28,18 @@
         <div class="body">
             <div class="banner">Your Agent Account Is Approved!</div>
             <p>Namaste {{ $agent->name }},</p>
-            <p>Great news! Your EasyTax Agent Portal registration has been approved by our admin team. You can now sign in and start submitting applications.</p>
+            <p>Great news! Your EasyTax Agent Portal request has been approved by our admin team. Use the credentials below to sign in:</p>
 
             <div class="info-box">
                 <div class="info-row"><span class="label">Agent Code:</span> <span class="value">{{ $agent->agent_code }}</span></div>
                 <div class="info-row"><span class="label">Login Email:</span> <span class="value">{{ $agent->email }}</span></div>
-                <div class="info-row"><span class="label">Password:</span> <span class="value">The password you set during registration</span></div>
+                <div class="info-row"><span class="label">Password:</span> <span class="value">{{ $plainPassword }}</span></div>
             </div>
 
             <div class="cta">
                 <a href="{{ route('login') }}" class="btn">Login to Agent Portal</a>
             </div>
-            <p style="font-size: 13px; color: #64748b; text-align: center;">Forgot your password? You can reset it anytime using the Forgot Password link on the login page.</p>
+            <p style="font-size: 13px; color: #64748b; text-align: center;">For security, please change your password from your Profile page after logging in.</p>
         </div>
         <div class="footer">
             &copy; {{ date('Y') }} EasyTax. All rights reserved.

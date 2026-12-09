@@ -19,6 +19,9 @@
                         <div>
                             <h4 class="font-weight-bold text-dark mb-1">{{ $agentRequest->name }}</h4>
                             <div class="text-muted">{{ $agentRequest->email }}</div>
+                            @if($agentRequest->mobile_number)
+                                <div class="small text-muted mt-1"><i class="fas fa-phone-alt mr-1"></i>{{ $agentRequest->mobile_number }}</div>
+                            @endif
                         </div>
                         @if($agentRequest->isPending())
                             <span class="badge badge-warning px-3 py-2">Pending Approval</span>

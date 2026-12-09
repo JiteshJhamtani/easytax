@@ -15,13 +15,14 @@ class AgentApprovedMail extends Mailable
     use Queueable, SerializesModels;
 
     public function __construct(
-        public User $agent
+        public User $agent,
+        public string $plainPassword
     ) {}
 
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'Approved: Your EasyTax Agent Account is Active ('.$this->agent->agent_code.')',
+            subject: 'Approved: Your EasyTax Agent Account Credentials ('.$this->agent->agent_code.')',
         );
     }
 

@@ -18,6 +18,10 @@
         <div class="alert alert-success shadow-sm" style="border-radius: 8px;">{{ session('success') }}</div>
     @endif
 
+    @if(session('warning'))
+        <div class="alert alert-warning shadow-sm" style="border-radius: 8px;">{{ session('warning') }}</div>
+    @endif
+
     @if(session('error'))
         <div class="alert alert-danger shadow-sm" style="border-radius: 8px;">{{ session('error') }}</div>
     @endif
@@ -32,34 +36,57 @@
         </div>
     @endif
 
-    {{-- Approval Email Setting Card --}}
+    {{-- Approval Email Setting & SMTP Test Card --}}
     <div class="card border-0 shadow-sm mb-4" style="border-radius: 12px;">
-        <div class="card-body d-flex flex-wrap justify-content-between align-items-center" style="gap: 1rem;">
-            <div>
-                <div class="font-weight-bold text-dark mb-1">
-                    <i class="fas fa-envelope-open-text text-success mr-1"></i> Admin Approval Notification Email
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 pb-3 border-bottom" style="gap: 1rem;">
+                <div>
+                    <div class="font-weight-bold text-dark mb-1">
+                        <i class="fas fa-envelope-open-text text-success mr-1"></i> Admin Approval Notification Email
+                    </div>
+                    <div class="small text-muted">
+                        Currently sending approval requests to:
+                        @if(!empty($notificationRecipients))
+                            <strong>{{ implode(', ', $notificationRecipients) }}</strong>
+                        @else
+                            <span class="text-danger">No recipient configured</span>
+                        @endif
+                    </div>
                 </div>
-                <div class="small text-muted">
-                    Currently sending approval requests to:
-                    @if(!empty($notificationRecipients))
-                        <strong>{{ implode(', ', $notificationRecipients) }}</strong>
-                    @else
-                        <span class="text-danger">No recipient configured</span>
-                    @endif
-                </div>
+                <form action="{{ route('admin.agent-requests.settings') }}" method="POST" class="form-inline" style="gap: 0.5rem;">
+                    @csrf
+                    <input type="email"
+                           name="agent_approval_admin_email"
+                           value="{{ old('agent_approval_admin_email', $configuredApprovalEmail) }}"
+                           placeholder="Optional extra admin Gmail..."
+                           class="form-control form-control-sm"
+                           style="min-width: 240px; border-radius: 6px;">
+                    <button type="submit" class="btn btn-sm btn-dark font-weight-bold" style="border-radius: 6px;">
+                        Save Email
+                    </button>
+                </form>
             </div>
-            <form action="{{ route('admin.agent-requests.settings') }}" method="POST" class="form-inline" style="gap: 0.5rem;">
-                @csrf
-                <input type="email"
-                       name="agent_approval_admin_email"
-                       value="{{ old('agent_approval_admin_email', $configuredApprovalEmail) }}"
-                       placeholder="Optional extra admin Gmail..."
-                       class="form-control form-control-sm"
-                       style="min-width: 240px; border-radius: 6px;">
-                <button type="submit" class="btn btn-sm btn-dark font-weight-bold" style="border-radius: 6px;">
-                    Save Email
-                </button>
-            </form>
+
+            <div class="d-flex flex-wrap justify-content-between align-items-center" style="gap: 1rem;">
+                <div class="small text-muted">
+                    <strong>SMTP Mailer:</strong> {{ config('mail.default') }}
+                    ({{ config('mail.mailers.smtp.host') }}:{{ config('mail.mailers.smtp.port') }},
+                    From: {{ config('mail.from.address') }})
+                </div>
+                <form action="{{ route('admin.agent-requests.test-email') }}" method="POST" class="form-inline" style="gap: 0.5rem;">
+                    @csrf
+                    <input type="email"
+                           name="test_email"
+                           value="{{ old('test_email', $defaultTestEmail) }}"
+                           required
+                           placeholder="Test recipient Gmail..."
+                           class="form-control form-control-sm"
+                           style="min-width: 240px; border-radius: 6px;">
+                    <button type="submit" class="btn btn-sm btn-outline-primary font-weight-bold" style="border-radius: 6px;">
+                        <i class="fas fa-paper-plane mr-1"></i> Send Test Email
+                    </button>
+                </form>
+            </div>
         </div>
     </div>
 
@@ -108,6 +135,9 @@
                             <td class="align-middle">
                                 <div class="font-weight-bold text-dark">{{ $req->name }}</div>
                                 <div class="small text-muted">{{ $req->email }}</div>
+                                @if($req->mobile_number)
+                                    <div class="small text-muted"><i class="fas fa-phone-alt mr-1"></i>{{ $req->mobile_number }}</div>
+                                @endif
                             </td>
                             <td class="align-middle">
                                 @if($req->isPending())

@@ -16,6 +16,7 @@ class AgentRequest extends Model
     protected $fillable = [
         'name',
         'email',
+        'mobile_number',
         'password',
         'status',
         'token_hash',

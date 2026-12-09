@@ -31,6 +31,13 @@ class RegisterAgentRequest extends FormRequest
                 'name' => trim((string) $this->input('name')),
             ]);
         }
+
+        if ($this->has('mobile_number')) {
+            $mobile = trim((string) $this->input('mobile_number'));
+            $this->merge([
+                'mobile_number' => $mobile === '' ? null : $mobile,
+            ]);
+        }
     }
 
     /**
@@ -50,7 +57,7 @@ class RegisterAgentRequest extends FormRequest
                 'unique:users,email',
                 Rule::unique('agent_requests', 'email')->where('status', AgentRequest::STATUS_PENDING),
             ],
-            'password' => ['required', 'string', 'min:6', 'confirmed'],
+            'mobile_number' => ['nullable', 'string', 'regex:/^[0-9+\-\s()]{7,20}$/', 'max:20'],
         ];
     }
 
@@ -61,6 +68,7 @@ class RegisterAgentRequest extends FormRequest
     {
         return [
             'email.unique' => 'An account or pending registration request already exists for this email address.',
+            'mobile_number.regex' => 'Please enter a valid mobile number (7 to 20 digits).',
         ];
     }
 }

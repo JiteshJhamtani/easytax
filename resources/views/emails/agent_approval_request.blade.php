@@ -28,11 +28,14 @@
         <div class="body">
             <div class="banner">New Agent Registration Request</div>
             <p>Hello Admin,</p>
-            <p>A new user has registered on the EasyTax Agent Portal and is waiting for your approval before their account is activated.</p>
+            <p>A new user has requested an EasyTax Agent Portal account and is waiting for your approval.</p>
 
             <div class="info-box">
                 <div class="info-row"><span class="label">Full Name:</span> <span class="value">{{ $agentRequest->name }}</span></div>
                 <div class="info-row"><span class="label">Email:</span> <span class="value">{{ $agentRequest->email }}</span></div>
+                @if($agentRequest->mobile_number)
+                    <div class="info-row"><span class="label">Mobile:</span> <span class="value">{{ $agentRequest->mobile_number }}</span></div>
+                @endif
                 <div class="info-row"><span class="label">Submitted At:</span> <span class="value">{{ $agentRequest->created_at?->format('d M Y, h:i A') }}</span></div>
             </div>
 
