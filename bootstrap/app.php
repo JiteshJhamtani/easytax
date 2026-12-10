@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\AdminMiddleware;
+use App\Http\Middleware\AgentCreatorMiddleware;
 use App\Http\Middleware\AgentMiddleware;
 use App\Http\Middleware\LoadSidebarMenu;
 use App\Http\Middleware\MarketerMiddleware;
@@ -28,6 +29,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'agent' => AgentMiddleware::class,
+            'agent_creator' => AgentCreatorMiddleware::class,
             'admin' => AdminMiddleware::class,
             'sidebar' => LoadSidebarMenu::class,
             'team' => TeamMiddleware::class,
@@ -41,6 +43,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'ADMIN', 'SUPER_ADMIN', 'SUB-ADMIN' => route('admin.dashboard'),
             'TEAM' => route('team.dashboard'),
             'MARKETER' => route('marketer.dashboard'), // Fixes your marketers too!
+            'AGENT_CREATOR' => route('agent-creator.dashboard'),
             default => route('agent.dashboard'), // Agents and anyone else
         }
         );

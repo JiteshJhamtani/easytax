@@ -20,6 +20,46 @@ use Throwable;
 class AgentRegistrationService
 {
     /**
+     * Directly create an active agent account (by an Agent Creator), generate a password, and email credentials.
+     *
+     * @param  array{name: string, email: string, mobile_number?: string|null, whatsapp_no?: string|null, address?: string|null}  $data
+     * @return array{agent: User, mail_error: string|null}
+     */
+    public function createDirectAgent(array $data, User $creator): array
+    {
+        $plainPassword = Str::password(10, letters: true, numbers: true, symbols: false);
+
+        $agent = DB::transaction(function () use ($data, $creator, $plainPassword): User {
+            return User::forceCreate([
+                'agent_code' => AgentCodeService::generate(),
+                'name' => $data['name'],
+                'email' => Str::lower($data['email']),
+                'mobile_number' => $data['mobile_number'] ?? null,
+                'whatsapp_no' => $data['whatsapp_no'] ?? null,
+                'address' => $data['address'] ?? null,
+                'password' => Hash::make($plainPassword),
+                'role' => 'agent',
+                'is_active' => true,
+                'created_by' => $creator->id,
+                'email_verified_at' => now(),
+            ]);
+        });
+
+        $mailError = null;
+        try {
+            Mail::to($agent->email)->send(new AgentApprovedMail($agent, $plainPassword));
+        } catch (Throwable $e) {
+            $mailError = $e->getMessage();
+            Log::error("Failed sending agent credentials email to {$agent->email} for user #{$agent->id}: ".$mailError);
+        }
+
+        return [
+            'agent' => $agent,
+            'mail_error' => $mailError,
+        ];
+    }
+
+    /**
      * Create a pending agent registration request and notify admins by email.
      *
      * @param  array{name: string, email: string, mobile_number?: string|null}  $data

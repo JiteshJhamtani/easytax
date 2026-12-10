@@ -48,6 +48,8 @@ class AuthenticatedSessionController extends Controller
             return redirect()->intended(route('marketer.dashboard', absolute: false));
         } elseif ($role === 'TEAM') {
             return redirect()->intended(route('team.dashboard', absolute: false));
+        } elseif ($role === 'AGENT_CREATOR') {
+            return redirect()->intended(route('agent-creator.dashboard', absolute: false));
         }
 
         // 3. Agents go to the agent dashboard

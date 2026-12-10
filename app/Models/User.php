@@ -39,6 +39,7 @@ class User extends Authenticatable
         'whatsapp_no',
         'address',
         'marketer_id',
+        'created_by',
         'parent_id',
         'ancestry_path',
         'depth',
@@ -114,6 +115,16 @@ class User extends Authenticatable
         return $this->belongsTo(User::class, 'marketer_id');
     }
 
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function createdAgents(): HasMany
+    {
+        return $this->hasMany(User::class, 'created_by');
+    }
+
     public function parentAgent(): BelongsTo
     {
         return $this->belongsTo(User::class, 'parent_id');
@@ -158,6 +169,11 @@ class User extends Authenticatable
     public function isAgent(): bool
     {
         return strtoupper($this->role) === 'AGENT';
+    }
+
+    public function isAgentCreator(): bool
+    {
+        return strtoupper((string) $this->role) === 'AGENT_CREATOR';
     }
 
     public function isSubAgent(): bool

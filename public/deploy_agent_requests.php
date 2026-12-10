@@ -88,6 +88,15 @@ try {
         $log('Verified agent_requests table and columns.', 'ok');
     }
 
+    if (Schema::hasTable('users') && ! Schema::hasColumn('users', 'created_by')) {
+        Schema::table('users', function (Blueprint $table): void {
+            $table->foreignId('created_by')->nullable()->after('marketer_id')->constrained('users')->nullOnDelete();
+        });
+        $log('Added created_by column to users.', 'ok');
+    } else {
+        $log('Verified users.created_by column exists.', 'ok');
+    }
+
     Artisan::call('optimize:clear');
     $log('Cleared Laravel config, route, and view caches.', 'ok');
 } catch (Throwable $e) {

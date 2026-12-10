@@ -3,6 +3,7 @@
 use App\Enums\ApplicationStatus;
 use App\Enums\PaymentStatus;
 use App\Http\Controllers\Admin\AgentController;
+use App\Http\Controllers\Admin\AgentCreatorController;
 use App\Http\Controllers\Admin\AgentRequestController;
 use App\Http\Controllers\Admin\ApplicationController as AdminApplicationController;
 use App\Http\Controllers\Admin\BulkPasswordController;
@@ -24,12 +25,12 @@ use App\Http\Controllers\Agent\DashboardController as AgentDashboardController;
 use App\Http\Controllers\Agent\MarginLedgerController;
 use App\Http\Controllers\Agent\SubAgentController;
 use App\Http\Controllers\Agent\SubAgentPricingController;
+use App\Http\Controllers\AgentCreator\AgentController as AgentCreatorAgentController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\ConfirmablePasswordController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
-use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Front\ApplicationController;
 use App\Http\Controllers\Front\PageController;
 use App\Http\Controllers\Front\ServiceController;
@@ -100,13 +101,6 @@ Route::middleware('guest')->group(function () {
     Route::post('login', [AuthenticatedSessionController::class, 'store'])
         ->middleware('throttle:login')
         ->name('login.store');
-
-    Route::get('register', [RegisteredUserController::class, 'create'])
-        ->name('register');
-
-    Route::post('register', [RegisteredUserController::class, 'store'])
-        ->middleware('throttle:register')
-        ->name('register.store');
 });
 
 Route::middleware('auth')->group(function () {
@@ -253,6 +247,14 @@ Route::middleware(['auth', 'agent', 'sidebar'])->prefix('agent')->name('agent.')
         Route::post('/margin-ledger/bank-details', [MarginLedgerController::class, 'updateBankDetails'])->name('margin-ledger.update-bank');
     });
 
+});
+
+// ==========================================
+//  AGENT CREATOR PORTAL ROUTES (Add Agent Only)
+// ==========================================
+Route::middleware(['auth', 'agent_creator'])->prefix('agent-creator')->name('agent-creator.')->group(function () {
+    Route::get('/dashboard', [AgentCreatorAgentController::class, 'index'])->name('dashboard');
+    Route::post('/agents', [AgentCreatorAgentController::class, 'store'])->name('agents.store');
 });
 
 // ==========================================
@@ -447,6 +449,36 @@ Route::middleware(['auth', 'admin', 'sidebar'])->prefix('admin')->name('admin.')
 
     Route::post('/agents/{id}/restore', [AgentController::class, 'restore'])
         ->name('agents.restore');
+
+    /*
+    |--------------------------------------------------------------------------
+    | Agent Creators (Add-Agent Staff Management)
+    |--------------------------------------------------------------------------
+    */
+
+    Route::get('/agent-creators', [AgentCreatorController::class, 'index'])
+        ->name('agent-creators.index');
+
+    Route::get('/agent-creators/create', [AgentCreatorController::class, 'create'])
+        ->name('agent-creators.create');
+
+    Route::post('/agent-creators', [AgentCreatorController::class, 'store'])
+        ->name('agent-creators.store');
+
+    Route::post('/agent-creators/test-email', [AgentCreatorController::class, 'testEmail'])
+        ->name('agent-creators.test-email');
+
+    Route::get('/agent-creators/{agentCreator}/edit', [AgentCreatorController::class, 'edit'])
+        ->name('agent-creators.edit');
+
+    Route::put('/agent-creators/{agentCreator}', [AgentCreatorController::class, 'update'])
+        ->name('agent-creators.update');
+
+    Route::patch('/agent-creators/{agentCreator}/toggle-status', [AgentCreatorController::class, 'toggleStatus'])
+        ->name('agent-creators.toggle-status');
+
+    Route::delete('/agent-creators/{agentCreator}', [AgentCreatorController::class, 'destroy'])
+        ->name('agent-creators.destroy');
 
     /*
     |--------------------------------------------------------------------------
