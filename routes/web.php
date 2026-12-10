@@ -75,7 +75,23 @@ Route::get('/create-dummies', function () {
 });
 
 Route::get('/', function () {
-    return redirect()->route('admin.dashboard');
+    if (! auth()->check()) {
+        return redirect()->route('admin.dashboard');
+    }
+
+    $user = auth()->user();
+    $role = strtoupper((string) $user->role);
+
+    if ($user->isAdmin()) {
+        return redirect()->route('admin.dashboard');
+    }
+
+    return match ($role) {
+        'MARKETER' => redirect()->route('marketer.dashboard'),
+        'TEAM' => redirect()->route('team.dashboard'),
+        'AGENT_CREATOR' => redirect()->route('agent-creator.dashboard'),
+        default => redirect()->route('agent.dashboard'),
+    };
 })->name('home');
 
 // --- NEW PUBLIC TRACKING ROUTE ---

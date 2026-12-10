@@ -39,6 +39,11 @@ class AuthenticatedSessionController extends Controller
         $user = $request->user();
         $role = strtoupper($user->role);
 
+        $intendedPath = (string) parse_url((string) session('url.intended', ''), PHP_URL_PATH);
+        if (! $user->isAdmin() && str_starts_with($intendedPath, '/admin')) {
+            session()->forget('url.intended');
+        }
+
         // 1. Admins go to the main dashboard
         if ($user->isAdmin()) {
             return redirect()->intended(route('admin.dashboard', absolute: false));
@@ -49,7 +54,9 @@ class AuthenticatedSessionController extends Controller
         } elseif ($role === 'TEAM') {
             return redirect()->intended(route('team.dashboard', absolute: false));
         } elseif ($role === 'AGENT_CREATOR') {
-            return redirect()->intended(route('agent-creator.dashboard', absolute: false));
+            session()->forget('url.intended');
+
+            return redirect()->route('agent-creator.dashboard');
         }
 
         // 3. Agents go to the agent dashboard

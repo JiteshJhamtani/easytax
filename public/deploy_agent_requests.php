@@ -99,6 +99,7 @@ try {
 
     Artisan::call('optimize:clear');
     $log('Cleared Laravel config, route, and view caches.', 'ok');
+    $log('Active Mail Config: '.config('mail.default').' | '.config('mail.mailers.smtp.host').':'.config('mail.mailers.smtp.port').' | From: '.config('mail.from.address'), 'info');
 } catch (Throwable $e) {
     $log('Fatal error: '.$e->getMessage(), 'err');
 }

@@ -182,3 +182,36 @@ test('agent creator dashboard surfaces smtp warning without leaking password whe
     expect(session('warning'))->toContain('535-5.7.8 Username and Password not accepted');
     expect(User::where('email', $agentEmail)->exists())->toBeTrue();
 });
+
+test('visiting root url before logging in as agent creator or agent does not cause 403 intended redirect', function () {
+    $creator = User::factory()->create([
+        'role' => 'AGENT_CREATOR',
+        'is_active' => true,
+        'password' => Hash::make('creatorpass123'),
+    ]);
+
+    // Simulate user landing on `/` first (redirects to /admin/dashboard -> /login with /admin/dashboard in intended)
+    $this->get('/')->assertRedirect(route('admin.dashboard'));
+    $this->get(route('admin.dashboard'))->assertRedirect(route('login'));
+
+    $this->post('/login', [
+        'email' => $creator->email,
+        'password' => 'creatorpass123',
+    ])->assertRedirect(route('agent-creator.dashboard'));
+
+    $this->post('/logout');
+
+    // Also simulate stale /admin/dashboard intended URL in session for non-admin
+    $agent = User::factory()->create([
+        'role' => 'agent',
+        'is_active' => true,
+        'password' => Hash::make('agentpass123'),
+    ]);
+
+    $this->withSession(['url.intended' => url('/admin/dashboard')])
+        ->post('/login', [
+            'email' => $agent->email,
+            'password' => 'agentpass123',
+        ])
+        ->assertRedirect(route('agent.dashboard', absolute: false));
+});
