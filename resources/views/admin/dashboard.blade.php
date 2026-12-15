@@ -356,7 +356,7 @@
                     <h3 class="dash-panel-title"><i class="fas fa-chart-bar text-primary"></i> Applications Overview</h3>
                 </div>
                 <div class="dash-panel-body" style="height: 300px;">
-                    <canvas id="applicationsChart"></canvas>
+                    <canvas data-dashboard-chart id="applicationsChart"></canvas>
                 </div>
             </div>
         </div>
@@ -368,7 +368,7 @@
                     <h3 class="dash-panel-title"><i class="fas fa-chart-line text-success"></i> Revenue Growth</h3>
                 </div>
                 <div class="dash-panel-body" style="height: 300px;">
-                    <canvas id="revenueChart"></canvas>
+                    <canvas data-dashboard-chart id="revenueChart"></canvas>
                 </div>
             </div>
         </div>
@@ -529,8 +529,7 @@
 @endsection
 
 @section('js')
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
-<script>
+<x-dashboard-charts>
     const labels = @json($chartLabels);
     const appData = @json($chartApplications);
     const revData = @json($chartRevenue);
@@ -564,6 +563,7 @@
     });
 
     // ── Revenue Chart ──
+    @if(strtoupper(auth()->user()->role) !== 'SUB-ADMIN')
     new Chart(document.getElementById('revenueChart'), {
         type: 'line',
         data: {
@@ -587,6 +587,11 @@
         }
     });
 
+    @endif
+</x-dashboard-charts>
+
+<script>
+(() => {
     // ── Dynamic Top Agents Selector Handler ──
     const topAgentsSelect = document.getElementById('topAgentsLimitSelect');
     const topAgentsHeading = document.getElementById('topAgentsHeading');
@@ -632,5 +637,6 @@
             });
         });
     }
+})();
 </script>
 @endsection

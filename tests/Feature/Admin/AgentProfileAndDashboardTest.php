@@ -65,7 +65,10 @@ it('allows admin to view dashboard with dynamic top agents section and query via
         ->get(route('admin.dashboard'))
         ->assertSuccessful()
         ->assertSee('Top 10 Agents')
-        ->assertSee('topAgentsLimitSelect');
+        ->assertSee('topAgentsLimitSelect')
+        ->assertSee('vendor/bootstrap/css/bootstrap-4.6.2.min.css')
+        ->assertSee('canvas data-dashboard-chart id="applicationsChart"', false)
+        ->assertDontSee('<script src="https://cdn.jsdelivr.net/npm/chart.js', false);
 
     $response = $this->actingAs($this->admin)
         ->getJson(route('admin.dashboard', ['top_agents_limit' => '15']), [

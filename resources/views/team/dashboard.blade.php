@@ -2,7 +2,6 @@
 @section('title', 'My Assigned Tasks | EasyTax')
 
 @section('css')
-    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap4.min.css">
     <style>
         /* ── PAGE HEADER ── */
         .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; }
@@ -27,7 +26,6 @@
 
         /* ── DATA TABLE CARD ── */
         .table-card { background: var(--surface); border-radius: 16px; border: 1px solid var(--border); overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.02); }
-        .dataTables_wrapper { padding: 1.5rem; }
         table.dataTable { border-collapse: collapse !important; width: 100% !important; margin-bottom: 1rem !important; border-bottom: 1px solid var(--border); }
         table.dataTable thead th { background: #f8fafc; color: var(--text-muted); font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 2px solid var(--border) !important; border-top: none !important; padding: 1rem;  }
         table.dataTable tbody td { padding: 1rem; vertical-align: middle; color: var(--text); font-size: 0.9rem; border-bottom: 1px solid var(--ink-100); }
@@ -58,7 +56,7 @@
             <div class="kpi-card kpi-blue">
                 <div class="kpi-icon"><i class="fas fa-layer-group"></i></div>
                 <div class="kpi-body">
-                    <div class="kpi-value">{{ $applications->count() }}</div>
+                    <div class="kpi-value">{{ $totals->assigned }}</div>
                     <div class="kpi-label">Total Assigned</div>
                 </div>
             </div>
@@ -68,7 +66,7 @@
                 <div class="kpi-icon"><i class="fas fa-spinner"></i></div>
                 <div class="kpi-body">
                     <div class="kpi-value">
-                        {{ $applications->filter(fn($app) => in_array(strtolower($app->status->value ?? $app->status), ['submitted', 'pending', 'in_progress']))->count() }}
+                        {{ $totals->active }}
                     </div>
                     <div class="kpi-label">Active / Pending</div>
                 </div>
@@ -79,7 +77,7 @@
                 <div class="kpi-icon"><i class="fas fa-check-circle"></i></div>
                 <div class="kpi-body">
                     <div class="kpi-value">
-                        {{ $applications->filter(fn($app) => strtolower($app->status->value ?? $app->status) === 'completed')->count() }}
+                        {{ $totals->completed }}
                     </div>
                     <div class="kpi-label">Completed</div>
                 </div>
@@ -87,17 +85,33 @@
         </div>
     </div>
 
-    {{-- NEW: FINANCIAL METRICS ROW (Hidden for Operators per client request) --}}
-
-    {{-- DATA TABLE --}}
-    <div class="table-card">
-        <table id="teamTable" class="responsive-card-table table w-100">
+    <div class="table-card p-3">
+        <form method="GET" action="{{ route('team.dashboard') }}" class="d-flex flex-wrap align-items-center justify-content-between mb-3">
+            <input type="hidden" name="session" value="{{ $currentSessionLabel }}">
+            <input type="hidden" name="sort" value="{{ $sort }}">
+            <input type="hidden" name="direction" value="{{ $direction }}">
+            <label class="mb-2">Show
+                <select name="per_page" class="custom-select custom-select-sm w-auto" onchange="this.form.requestSubmit()">
+                    @foreach ([10, 25, 50, 100] as $size)
+                        <option value="{{ $size }}" @selected($applications->perPage() === $size)>{{ $size }}</option>
+                    @endforeach
+                </select> entries
+            </label>
+            <div class="d-flex align-items-center mb-2">
+                <input type="search" name="search" aria-label="Search applications" placeholder="Search applications" maxlength="255" value="{{ $search }}" class="form-control form-control-sm mr-2">
+                <button class="btn btn-sm btn-outline-secondary" type="submit">Search</button>
+            </div>
+        </form>
+        <table id="teamTable" class="responsive-card-table table dataTable w-100">
            <thead>
                 <tr>
-                    <th>App ID</th>
-                    <th>Service Type</th>
-                    <th>Status</th>
-                    <th>Date Assigned</th>
+                    @foreach (['id' => 'App ID', 'service' => 'Service Type', 'status' => 'Status', 'date' => 'Date Assigned'] as $column => $label)
+                        <th scope="col" @if ($sort === $column) aria-sort="{{ $direction === 'asc' ? 'ascending' : 'descending' }}" @endif>
+                            <a href="{{ request()->fullUrlWithQuery(['sort' => $column, 'direction' => $sort === $column && $direction === 'asc' ? 'desc' : 'asc', 'page' => 1]) }}">
+                                {{ $label }} @if ($sort === $column)<span aria-hidden="true">{{ $direction === 'asc' ? '↑' : '↓' }}</span>@endif
+                            </a>
+                        </th>
+                    @endforeach
                     <th class="text-right">Actions</th>
                 </tr>
             </thead>
@@ -105,10 +119,10 @@
                 @forelse($applications as $app)
                 <tr>
                     <td class="font-weight-bold text-muted">#{{ $app->id }}</td>
-                    <td class="font-weight-bold text-dark">{{ $app->service->name ?? 'Unknown Service' }}</td>
+                    <td class="font-weight-bold text-dark">{{ $app->service_name ?? 'Unknown Service' }}</td>
                     <td>
                         @php 
-                            $status = strtolower($app->status->value ?? $app->status ?? 'unknown'); 
+                            $status = strtolower($app->status_text ?? 'unknown');
                             $badgeClass = match($status) {
                                 'completed' => 'badge-success',
                                 'in_progress', 'processing' => 'badge-info',
@@ -129,26 +143,15 @@
                 <tr>
                     <td colspan="5" class="text-center text-muted py-4">
                         <i class="fas fa-inbox fa-2x mb-2 text-light"></i><br>
-                        You have no assigned tasks at the moment! 🎉
+                        {{ $search !== '' ? 'No matching applications found.' : 'You have no assigned tasks at the moment! 🎉' }}
                     </td>
                 </tr>
                 @endforelse
             </tbody>
         </table>
+        <div class="d-flex flex-wrap justify-content-between align-items-center">
+            <span>Showing {{ $applications->firstItem() ?? 0 }} to {{ $applications->lastItem() ?? 0 }} of {{ $applications->total() }} entries</span>
+            {{ $applications->links('pagination::bootstrap-4') }}
+        </div>
     </div>
-@endsection
-
-@section('js')
-    <script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
-    <script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap4.min.js"></script>
-    <script>
-        $(document).ready(function() {
-            $('#teamTable').DataTable({
-                "order": [[ 0, "desc" ]], // Sort by ID descending  
-                "language": {
-                    "emptyTable": "You have no assigned tasks at the moment! 🎉"
-                }
-            });
-        });
-    </script>
 @endsection

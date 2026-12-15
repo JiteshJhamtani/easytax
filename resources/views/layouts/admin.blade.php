@@ -7,11 +7,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'EasyTax Admin')</title>
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
+    @include('layouts.partials.dashboard-styles', ['iconsUrl' => asset('vendor/fontawesome-free/css/all.min.css')])
     <link rel="icon" type="image/png" href="{{ asset('assets/images/fav3.png') }}">
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -205,6 +201,7 @@
             .topbar { padding: 0 1.5rem; }
             .topbar__toggle { display: flex; align-items: center; justify-content: center; }
             .content-body { padding: 1rem; }
+            .sb-overlay { display: none; position: fixed; inset: 0; background: rgba(46,61,78,.6); z-index: 999; }
             .sb-overlay.open { display: block; }
             .user-pill__info { display: none; } 
             .namaste-text { font-size: 1.1rem; }
@@ -476,8 +473,8 @@
     </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/jquery@3.6.4/dist/jquery.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="{{ asset('vendor/jquery/jquery-3.6.4.min.js') }}"></script>
+<script src="{{ asset('vendor/bootstrap/js/bootstrap-4.6.2.bundle.min.js') }}"></script>
 <script>
 window.userRole = "{{ strtoupper(auth()->user()->role ?? '') }}";
 (function(){

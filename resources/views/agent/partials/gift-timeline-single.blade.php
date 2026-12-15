@@ -25,11 +25,11 @@
             @php
                 $leftPos = $milestoneCount > 1 ? ($mi / ($milestoneCount - 1)) * 100 : 50;
             @endphp
-            <div class="gm-dot-anchor tooltip-anchor" style="left: {{ $leftPos }}%;">
+            <div class="gm-dot-anchor tooltip-anchor" tabindex="0" style="left: {{ $leftPos }}%;">
                 
                 <div class="gm-dot-icon {{ $m['unlocked'] ? 'is-unlocked' : '' }}">
-                    @if (!empty($m['image_url']) || !empty($m['banner_url']))
-                        <img src="{{ $m['image_url'] ?? $m['banner_url'] }}" alt="{{ $m['name'] }}" style="width:28px;height:28px;object-fit:cover;border-radius:50%">
+                    @if (!empty($m['thumbnail_url']))
+                        <img loading="lazy" decoding="async" width="28" height="28" src="{{ $m['thumbnail_url'] }}" alt="{{ $m['name'] }}" style="width:28px;height:28px;object-fit:cover;border-radius:50%">
                     @else
                         <span style="font-size: 14px;">🎁</span>
                     @endif
@@ -43,7 +43,7 @@
                 {{-- HIDDEN HOVER TOOLTIP --}}
                 <div class="gm-tooltip">
                     @if (!empty($m['image_url']) || !empty($m['banner_url']))
-                        <img class="gm-tooltip__img" src="{{ $m['image_url'] ?? $m['banner_url'] }}" alt="{{ $m['name'] }}">
+                        <img class="gm-tooltip__img" data-src="{{ $m['image_url'] ?? $m['banner_url'] }}" alt="{{ $m['name'] }}">
                     @endif
                     <div class="gm-tooltip__name">{{ $m['name'] }}</div>
                     <div class="gm-tooltip__row">

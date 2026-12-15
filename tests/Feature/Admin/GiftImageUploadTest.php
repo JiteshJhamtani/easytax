@@ -85,6 +85,18 @@ it('allows admin to update gift banner image and replaces old media', function (
     // Ensure singleFile() kept only the latest one
     expect($gift->media()->count())->toBe(1);
     expect($gift->getFirstMedia('gift_banner')->file_name)->toBe('replacement_banner.png');
+
+    $banner = $gift->getFirstMedia('gift_banner');
+    expect($banner->hasGeneratedConversion('milestone-icon'))->toBeTrue();
+    [$width, $height] = getimagesize($banner->getPath('milestone-icon'));
+    expect([$width, $height])->toBe([84, 84]);
+
+    $agent = User::factory()->create(['role' => 'AGENT', 'is_active' => true]);
+    $this->actingAs($agent)->get(route('agent.dashboard'))
+        ->assertSuccessful()
+        ->assertSee('src="'.$banner->getUrl('milestone-icon').'"', false)
+        ->assertSee('data-src="'.$banner->getUrl().'"', false)
+        ->assertDontSee(' src="'.$banner->getUrl().'"', false);
 });
 
 it('serves storage media directly via StorageMediaController when requested', function () {

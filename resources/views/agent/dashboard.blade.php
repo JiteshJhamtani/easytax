@@ -38,7 +38,7 @@
                     </div>
                     <div class="card-body px-4 pb-4">
                         <div class="chart-container" style="position:relative; height:280px; width:100%">
-                            <canvas id="velocityChart"></canvas>
+                            <canvas data-dashboard-chart id="velocityChart"></canvas>
                         </div>
                     </div>
                 </div>
@@ -52,7 +52,7 @@
                     </div>
                     <div class="card-body d-flex align-items-center justify-content-center px-4 pb-4">
                         <div class="chart-container" style="position:relative; height:220px; width:100%">
-                            <canvas id="statusChart"></canvas>
+                            <canvas data-dashboard-chart id="statusChart"></canvas>
                         </div>
                     </div>
                 </div>
@@ -92,14 +92,9 @@
 @endsection
 
 @section('css')
-    <style>
-        @include('agent.partials.dashboard-css')
-    </style>
+    @include('agent.partials.dashboard-css')
 @stop
 
 @section('js')
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script>
-        @include('agent.partials.dashboard-js')
-    </script>
+    @include('agent.partials.dashboard-js')
 @stop

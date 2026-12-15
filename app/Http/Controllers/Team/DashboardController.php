@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Team;
 
 use App\Http\Controllers\Controller;
 use App\Models\Application;
+use App\Models\Service;
 use App\Services\EasyTaxToolBridge;
 use App\Services\SessionResolver;
 use Illuminate\Http\Request;
@@ -14,42 +15,57 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 class DashboardController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request): View
     {
+        $sortColumns = [
+            'id' => 'applications.id',
+            'service' => 'service_name',
+            'status' => 'status_text',
+            'date' => 'applications.updated_at',
+        ];
+        $filters = $request->validate([
+            'session' => ['nullable', 'string'],
+            'search' => ['nullable', 'string', 'max:255'],
+            'sort' => ['nullable', Rule::in(array_keys($sortColumns))],
+            'direction' => ['nullable', Rule::in(['asc', 'desc'])],
+            'per_page' => ['nullable', 'integer', Rule::in([10, 25, 50, 100])],
+        ]);
         $sessions = SessionResolver::all();
-        $currentSessionLabel = SessionResolver::activeSessionLabel($request->get('session'));
+        $currentSessionLabel = SessionResolver::activeSessionLabel($filters['session'] ?? null);
+        $assigned = Application::where('assigned_to', $request->user()->id)->inSession($currentSessionLabel);
+        $totals = (clone $assigned)->toBase()
+            ->selectRaw('COUNT(*) AS assigned')
+            ->selectRaw("COUNT(CASE WHEN status IN ('SUBMITTED', 'PENDING', 'IN_PROGRESS') THEN 1 END) AS active")
+            ->selectRaw("COUNT(CASE WHEN status = 'COMPLETED' THEN 1 END) AS completed")
+            ->first();
 
-        // Fetch ONLY applications assigned to the logged-in team member
-        $applications = Application::with('service')
-            ->where('assigned_to', Auth::id())
-            ->inSession($currentSessionLabel)
-            ->orderBy('created_at', 'desc')
-            ->get();
+        $sort = $filters['sort'] ?? 'id';
+        $direction = $filters['direction'] ?? 'desc';
+        $search = trim($filters['search'] ?? '');
+        $rows = $assigned->leftJoin((new Service)->getTable().' as services', 'services.id', '=', 'applications.service_id')
+            ->select('applications.id', 'applications.updated_at', 'services.name as service_name')
+            ->selectRaw('CAST(applications.status AS CHAR) AS status_text');
 
-        // NEW: Calculate Financial Summary for the Operator
-        $totalEarned = Application::where('assigned_to', Auth::id())
-            ->inSession($currentSessionLabel)
-            ->where('status', 'COMPLETED')
-            ->join('operator_service_rates', function ($join) {
-                $join->on('applications.service_id', '=', 'operator_service_rates.service_id')
-                    ->where('operator_service_rates.operator_id', '=', Auth::id());
-            })
-            ->sum('operator_service_rates.price');
+        foreach (preg_split('/\s+/u', $search, -1, PREG_SPLIT_NO_EMPTY) as $word) {
+            $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $word).'%';
+            $rows->whereRaw("CONCAT_WS(' ', CONCAT('#', applications.id), COALESCE(services.name, 'Unknown Service'),
+                REPLACE(applications.status, '_', ' '), DATE_FORMAT(applications.updated_at, '%d %b, %Y')) LIKE ? ESCAPE '!'", [$pattern]);
+        }
 
-        // Payouts might span across sessions, but typically operators want to see overall balance,
-        // so we'll leave totalPaid unscoped or we can scope it. The user said "payouts don't need changes"
-        // earlier, so we will leave operator_payouts all-time.
-        $totalPaid = DB::table('operator_payouts')
-            ->where('operator_id', Auth::id())
-            ->sum('amount');
+        $rows->orderBy($sortColumns[$sort], $direction);
+        if ($sort !== 'id') {
+            $rows->orderByDesc('applications.id');
+        }
+        $applications = $rows->paginate((int) ($filters['per_page'] ?? 10), total: $search === '' ? (int) $totals->assigned : null)
+            ->withQueryString();
 
-        $balanceDue = $totalEarned - $totalPaid;
-
-        return view('team.dashboard', compact('applications', 'totalEarned', 'totalPaid', 'balanceDue', 'sessions', 'currentSessionLabel'));
+        return view('team.dashboard', compact('applications', 'totals', 'sessions', 'currentSessionLabel', 'search', 'sort', 'direction'));
     }
 
     // 2. The Detailed View Page (Privacy Enforced!)

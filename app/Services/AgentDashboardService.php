@@ -212,11 +212,14 @@ class AgentDashboardService
             ];
         }
 
+        $banner = $gift->getFirstMedia('gift_banner');
+
         $groups[$groupKey]['milestones'][] = [
             'id' => $gift->id,
             'name' => $gift->name,
             'icon' => $gift->icon ?? '🎁',
-            'image_url' => $gift->getFirstMediaUrl('gift_banner'),
+            'image_url' => $banner?->getUrl(),
+            'thumbnail_url' => $banner?->hasGeneratedConversion('milestone-icon') ? $banner->getUrl('milestone-icon') : null,
             'min_count' => $minCount,
             'unlocked' => $agentCount >= $minCount,
             'needed' => max(0, $minCount - $agentCount),

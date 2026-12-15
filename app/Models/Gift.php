@@ -4,10 +4,11 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Spatie\Image\Enums\Fit;
 use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
-// app/Models/Gift.php
 class Gift extends Model implements HasMedia
 {
     use InteractsWithMedia;
@@ -30,6 +31,15 @@ class Gift extends Model implements HasMedia
                 'image/png',
                 'image/webp',
             ]);
+    }
+
+    public function registerMediaConversions(?Media $media = null): void
+    {
+        $this->addMediaConversion('milestone-icon')
+            ->performOnCollections('gift_banner')
+            ->fit(Fit::Crop, 84, 84)
+            ->format('webp')
+            ->nonQueued();
     }
 
     public function getTable()
