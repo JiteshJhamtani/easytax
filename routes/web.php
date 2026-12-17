@@ -554,6 +554,7 @@ Route::middleware(['auth', 'admin', 'sidebar'])->prefix('admin')->name('admin.')
 
         // Gifts
         Route::get('gifts/eligibility', [GiftEligibilityController::class, 'hub'])->name('gifts.eligibility.hub');
+        Route::get('gifts/eligibility/export', [GiftEligibilityController::class, 'export'])->name('gifts.eligibility.export');
         Route::resource('gifts', GiftController::class)->except(['show']);
         Route::get('gifts/{gift}/eligibility', [GiftEligibilityController::class, 'index'])->name('gifts.eligibility');
     });

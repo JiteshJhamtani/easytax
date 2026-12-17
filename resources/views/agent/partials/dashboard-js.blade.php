@@ -71,55 +71,91 @@
     });
 </x-dashboard-charts>
 
+
 <script>
 (() => {
-    const controller = new AbortController();
-    const options = { signal: controller.signal };
-    let visibleTip;
+    const milestones = document.getElementById('gift-milestones-heading')?.closest('section');
+    if (!milestones || !HTMLElement.prototype.showPopover) return;
 
-    function hideTip() {
-        visibleTip?.classList.remove('visible');
-        visibleTip = null;
-    }
+    let timer;
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    const triggerSelector = 'button[popovertarget]';
+    const previewSelector = '[data-gift-preview]';
 
-    for (const anchor of document.querySelectorAll('.tooltip-anchor')) {
-        const tip = anchor.querySelector('.gm-tooltip');
-        if (!tip) continue;
-        document.body.appendChild(tip);
-
-        function showTip() {
-            hideTip();
-            const image = tip.querySelector('img[data-src]');
-            if (image) {
-                image.src = image.dataset.src;
-                image.removeAttribute('data-src');
-            }
-
-            const rect = anchor.getBoundingClientRect();
-            const left = Math.max(10, Math.min(rect.left + rect.width / 2 - 110, window.innerWidth - 230));
-            const arrow = (rect.left + rect.width / 2 - left) / 220 * 100;
-            tip.style.setProperty('--arrow-x', Math.max(8, Math.min(92, arrow)) + '%');
-            tip.style.left = left + 'px';
-            tip.style.top = (rect.top - tip.offsetHeight - 12) + 'px';
-            tip.classList.add('visible');
-            visibleTip = tip;
+    function openPreview(trigger) {
+        clearTimeout(timer);
+        if (!trigger.popoverTargetElement.matches(':popover-open')) {
+            trigger.popoverTargetElement.showPopover({ source: trigger });
         }
-
-        anchor.addEventListener('pointerenter', event => {
-            if (event.pointerType === 'mouse') showTip();
-        });
-        anchor.addEventListener('focus', showTip);
-        anchor.addEventListener('click', showTip);
-        anchor.addEventListener('pointerleave', event => {
-            if (event.pointerType === 'mouse') hideTip();
-        });
-        anchor.addEventListener('blur', hideTip);
-        controller.signal.addEventListener('abort', () => tip.remove(), { once: true });
     }
-    window.addEventListener('scroll', hideTip, { capture: true, signal: controller.signal });
-    document.addEventListener('pointerdown', event => {
-        if (!event.target.closest('.tooltip-anchor')) hideTip();
+
+    function closePreview() {
+        clearTimeout(timer);
+        milestones.querySelector(previewSelector + ':popover-open')?.hidePopover();
+    }
+
+    milestones.addEventListener('pointerover', event => {
+        if (event.pointerType !== 'mouse') return;
+
+        const trigger = event.target.closest(triggerSelector);
+        if (trigger) openPreview(trigger);
+        if (event.target.closest(previewSelector)) clearTimeout(timer);
     }, options);
-    document.addEventListener('livewire:navigating', () => controller.abort(), { once: true });
+
+    milestones.addEventListener('pointerout', event => {
+        if (event.pointerType !== 'mouse') return;
+
+        const part = event.target.closest(triggerSelector + ', ' + previewSelector);
+        if (!part || part.contains(event.relatedTarget) || part.matches(':focus-visible')) return;
+
+        clearTimeout(timer);
+        timer = setTimeout(closePreview, 180);
+    }, options);
+
+    milestones.addEventListener('focusin', event => {
+        if (event.target.matches(triggerSelector + ':focus-visible')) openPreview(event.target);
+        if (event.target.closest(previewSelector)) clearTimeout(timer);
+    }, options);
+
+    milestones.addEventListener('focusout', event => {
+        const preview = milestones.querySelector(previewSelector + ':popover-open');
+        const next = event.relatedTarget;
+        if (!preview || preview.contains(next) || next?.getAttribute('popovertarget') === preview.id) return;
+        closePreview();
+    }, options);
+
+    milestones.addEventListener('toggle', event => {
+        const preview = event.target;
+        if (!preview.matches(previewSelector) || event.newState !== 'open') return;
+
+        const trigger = preview.previousElementSibling;
+        const anchor = trigger.getBoundingClientRect();
+        const gap = 8;
+        const above = anchor.top - gap;
+        const below = window.innerHeight - anchor.bottom - gap;
+        const naturalHeight = preview.scrollHeight;
+        const placeAbove = above >= naturalHeight + gap || above > below;
+        const available = (placeAbove ? above : below) - gap;
+
+        preview.style.maxHeight = Math.max(0, available) + 'px';
+        const { width, height } = preview.getBoundingClientRect();
+        const centered = anchor.left + (anchor.width - width) / 2;
+        preview.style.left = Math.max(gap, Math.min(centered, window.innerWidth - width - gap)) + 'px';
+        preview.style.top = (placeAbove ? anchor.top - height - gap : anchor.bottom + gap) + 'px';
+
+        const image = preview.querySelector('img[data-src]');
+        if (image && !image.hasAttribute('src')) image.src = image.dataset.src;
+    }, { ...options, capture: true });
+
+    window.addEventListener('resize', closePreview, options);
+    window.addEventListener('scroll', closePreview, options);
+    milestones.addEventListener('scroll', event => {
+        if (event.target.matches('ol')) closePreview();
+    }, { ...options, capture: true });
+    document.addEventListener('livewire:navigating', () => {
+        closePreview();
+        listeners.abort();
+    }, { ...options, once: true });
 })();
 </script>

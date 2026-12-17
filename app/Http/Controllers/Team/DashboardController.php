@@ -83,10 +83,6 @@ class DashboardController extends Controller
     // 3. Update Status (Now handles pending_reason AND sends emails!)
     public function updateStatus(Request $request, $id)
     {
-        $application = Application::with('service')->where('id', $id)
-            ->where('assigned_to', Auth::id())
-            ->firstOrFail();
-
         // Force the status to uppercase BEFORE validation runs so it doesn't get rejected!
         if ($request->has('status')) {
             $request->merge(['status' => strtoupper($request->status)]);
@@ -100,14 +96,18 @@ class DashboardController extends Controller
         $status = $request->status;
 
         // 1. Save the new status and note
-        DB::transaction(function () use ($application, $status, $request) {
-            $application->update([
-                'status' => $status,
-                'pending_reason' => $request->pending_reason,
-            ]);
+        $application = DB::transaction(function () use ($id, $status, $request): Application {
+            $application = Application::with('service')
+                ->where('assigned_to', Auth::id())
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            $application->pending_reason = $request->pending_reason;
 
             if ($status === 'COMPLETED') {
-                $application->update(['completed_at' => now()]);
+                $application->markAsCompleted();
+            } else {
+                $application->update(['status' => $status]);
             }
 
             // 2. Log Activity
@@ -115,6 +115,8 @@ class DashboardController extends Controller
                 ->performedOn($application)
                 ->causedBy(auth()->user())
                 ->log('Operator updated status to '.$status.($request->pending_reason ? ' - '.$request->pending_reason : ''));
+
+            return $application;
         });
 
         if ($status === 'COMPLETED') {
@@ -132,7 +134,7 @@ class DashboardController extends Controller
                             'status' => 'COMPLETED',
                             'arn_number' => $application->arn_number ?? null,
                             'deliverable_url' => $deliverableUrl,
-                            'completed_at' => now()->toIso8601String(),
+                            'completed_at' => $application->completed_at->toIso8601String(),
                         ]);
                     }
                 } catch (\Exception $e) {

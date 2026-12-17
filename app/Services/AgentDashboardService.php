@@ -134,26 +134,29 @@ class AgentDashboardService
             return [];
         }
 
-        $counts = $this->getSubmissionCountsByPeriod($agentId, $gifts, $sessionLabel);
-        $groups = $this->processGiftsIntoGroups($gifts, $counts);
+        $session = $sessionLabel === null ? null : SessionResolver::fromLabel($sessionLabel);
+        $session ??= SessionResolver::current();
+
+        $periods = $gifts->pluck('period_type')->unique()->mapWithKeys(fn (string $periodType): array => [
+            $periodType => $this->periodResolver->resolveInSession($periodType, $session),
+        ])->all();
+
+        $counts = $this->getSubmissionCountsByPeriod($agentId, $gifts, $periods);
+        $groups = $this->processGiftsIntoGroups($gifts, $counts, $periods, $session['label']);
 
         return $this->sortGroups($groups);
     }
 
-    protected function getSubmissionCountsByPeriod(int $agentId, Collection $gifts, ?string $sessionLabel = null): array
+    protected function getSubmissionCountsByPeriod(int $agentId, Collection $gifts, array $periods): array
     {
         $allServiceIds = $gifts->flatMap->conditionGroups
             ->flatMap->conditions
             ->pluck('service_id')
             ->unique();
 
-        $periodTypes = $gifts->pluck('period_type')->unique();
         $counts = [];
 
-        foreach ($periodTypes as $periodType) {
-            // Using the injected resolver to prevent duplicate code!
-            [$from, $to] = $this->periodResolver->resolve($periodType, sessionLabel: $sessionLabel);
-
+        foreach ($periods as $periodType => [$from, $to]) {
             $counts[$periodType] = Application::where('agent_id', $agentId)
                 ->whereIn('service_id', $allServiceIds)
                 ->where('status', ApplicationStatus::COMPLETED)
@@ -166,27 +169,38 @@ class AgentDashboardService
         return $counts;
     }
 
-    protected function processGiftsIntoGroups(Collection $gifts, array $counts): array
+    protected function processGiftsIntoGroups(Collection $gifts, array $counts, array $periods, string $sessionLabel): array
     {
         $serviceGroups = [];
 
         foreach ($gifts as $gift) {
             $allConds = $gift->conditionGroups->flatMap->conditions;
+            if ($allConds->isEmpty()) {
+                continue;
+            }
+
             $uniqueServices = $allConds->pluck('service_id')->unique();
             $isSingleService = $uniqueServices->count() === 1;
 
             $periodType = $gift->period_type;
             $periodCounts = $counts[$periodType] ?? collect();
-            $minCount = $allConds->min('min_count');
+            [$from, $to] = $periods[$periodType];
+            $periodRange = $periodType === 'session'
+                ? $sessionLabel
+                : $from->format('j M Y').' – '.$to->format('j M Y');
 
             if ($isSingleService) {
+                $minCount = $gift->conditionGroups
+                    ->filter(fn ($group) => $group->conditions->isNotEmpty())
+                    ->min(fn ($group) => $group->conditions->max('min_count'));
+
                 $serviceGroups = $this->appendSingleServiceGift(
                     $serviceGroups, $gift, $uniqueServices->first(),
-                    $allConds->first()->service->name ?? 'Unknown', $periodCounts, $minCount
+                    $allConds->first()->service->name ?? 'Unknown', $periodCounts, $minCount, $periodRange
                 );
             } else {
                 $serviceGroups = $this->appendMultiServiceGift(
-                    $serviceGroups, $gift, $allConds, $periodCounts, $minCount
+                    $serviceGroups, $gift, $periodCounts, $periodRange
                 );
             }
         }
@@ -194,7 +208,7 @@ class AgentDashboardService
         return $this->finalizeGroupStats($serviceGroups);
     }
 
-    protected function appendSingleServiceGift(array $groups, Gift $gift, int $serviceId, string $serviceName, Collection $periodCounts, int $minCount): array
+    protected function appendSingleServiceGift(array $groups, Gift $gift, int $serviceId, string $serviceName, Collection $periodCounts, int $minCount, string $periodRange): array
     {
         $agentCount = (int) ($periodCounts->get($serviceId) ?? 0);
         $groupKey = $serviceId.'_'.$gift->period_type;
@@ -206,7 +220,7 @@ class AgentDashboardService
                 'service_name' => $serviceName,
                 'period_type' => $gift->period_type,
                 'period_label' => $this->periodLabel($gift->period_type),
-                'period_range' => $this->periodRangeLabel($gift->period_type),
+                'period_range' => $periodRange,
                 'agent_count' => $agentCount,
                 'milestones' => [],
             ];
@@ -221,28 +235,48 @@ class AgentDashboardService
             'image_url' => $banner?->getUrl(),
             'thumbnail_url' => $banner?->hasGeneratedConversion('milestone-icon') ? $banner->getUrl('milestone-icon') : null,
             'min_count' => $minCount,
-            'unlocked' => $agentCount >= $minCount,
+            'unlocked' => $this->eligibilityService->isEligibleFromTotals($gift, $periodCounts),
             'needed' => max(0, $minCount - $agentCount),
         ];
 
         return $groups;
     }
 
-    protected function appendMultiServiceGift(array $groups, Gift $gift, Collection $allConds, Collection $periodCounts, int $minCount): array
+    protected function appendMultiServiceGift(array $groups, Gift $gift, Collection $periodCounts, string $periodRange): array
     {
-        $conditionDetails = $allConds->map(function ($cond) use ($periodCounts) {
-            $agentCount = (int) ($periodCounts->get($cond->service_id) ?? 0);
+        $conditionGroups = $this->eligibilityService->qualificationOptions($gift)
+            ->map(fn (Collection $option) => $option->map(function ($condition) use ($periodCounts) {
+                $agentCount = (int) $periodCounts->get($condition->service_id, 0);
 
-            return [
-                'service_id' => $cond->service_id,
-                'service_name' => $cond->service->name ?? '—',
-                'min_count' => $cond->min_count,
-                'agent_count' => $agentCount,
-                'unlocked' => $agentCount >= $cond->min_count,
-                'needed' => max(0, $cond->min_count - $agentCount),
-                'pct' => min(100, $cond->min_count > 0 ? round(($agentCount / $cond->min_count) * 100) : 100),
-            ];
-        })->values()->all();
+                return [
+                    'service_id' => $condition->service_id,
+                    'service_name' => $condition->service?->name ?? 'Unavailable service',
+                    'min_count' => $condition->min_count,
+                    'agent_count' => $agentCount,
+                    'unlocked' => $agentCount >= $condition->min_count,
+                    'needed' => max(0, $condition->min_count - $agentCount),
+                ];
+            })->values()->all())
+            ->values();
+
+        $closestOption = $conditionGroups->map(fn (array $conditions): array => [
+            'target' => array_sum(array_column($conditions, 'min_count')),
+            'needed' => array_sum(array_column($conditions, 'needed')),
+        ])->sortBy('needed')->first();
+
+        $banner = $gift->getFirstMedia('gift_banner');
+
+        $milestone = [
+            'id' => $gift->id,
+            'name' => $gift->name,
+            'icon' => $gift->icon ?? '🎁',
+            'image_url' => $banner?->getUrl(),
+            'thumbnail_url' => $banner?->hasGeneratedConversion('milestone-icon') ? $banner->getUrl('milestone-icon') : null,
+            'min_count' => $closestOption['target'],
+            'unlocked' => $this->eligibilityService->isEligibleFromTotals($gift, $periodCounts),
+            'needed' => $closestOption['needed'],
+            'condition_groups' => $conditionGroups->all(),
+        ];
 
         $groups['multi_'.$gift->id] = [
             'type' => 'multi',
@@ -250,18 +284,10 @@ class AgentDashboardService
             'service_name' => 'Multi-service',
             'period_type' => $gift->period_type,
             'period_label' => $this->periodLabel($gift->period_type),
-            'period_range' => $this->periodRangeLabel($gift->period_type),
-            'agent_count' => null,
-            'milestones' => [[
-                'id' => $gift->id,
-                'name' => $gift->name,
-                'icon' => $gift->icon ?? '🎁',
-                'image_url' => $gift->getFirstMediaUrl('gift_banner'),
-                'min_count' => $minCount,
-                // Using our new lighting-fast check!
-                'unlocked' => $this->eligibilityService->isEligibleFromTotals($gift, $periodCounts),
-                'conditions' => $conditionDetails,
-            ]],
+            'period_range' => $periodRange,
+            'agent_count' => $closestOption['target'] - $closestOption['needed'],
+            'next_milestone' => $milestone['unlocked'] ? null : $milestone,
+            'milestones' => [$milestone],
         ];
 
         return $groups;
@@ -304,17 +330,6 @@ class AgentDashboardService
             'yearly' => 'This year',
             'session' => 'This session',
             default => ucfirst($type),
-        };
-    }
-
-    protected function periodRangeLabel(string $type): string
-    {
-        return match ($type) {
-            'monthly' => now()->format('F Y'),
-            'quarterly' => 'Q'.now()->quarter.' '.now()->year,
-            'yearly' => (string) now()->year,
-            'session' => SessionResolver::activeSessionLabel(),
-            default => '',
         };
     }
 }

@@ -310,3 +310,33 @@ it('allows team operator to update status and save notes on assigned application
 
     expect($application->fresh()->status)->toBe(ApplicationStatus::IN_PROGRESS);
 });
+
+it('keeps the original completion period when a completed application is saved again', function (string $role, string $method, string $routeName) {
+    $actor = $role === 'ADMIN' ? $this->admin : User::factory()->create(['role' => $role]);
+    $originalCompletion = now()->subMonthNoOverflow()->startOfMonth();
+    $this->application->update([
+        'assigned_to' => $actor->id,
+        'status' => ApplicationStatus::COMPLETED,
+        'completed_at' => $originalCompletion,
+    ]);
+
+    $url = route($routeName, $this->application->id);
+
+    actingAs($actor)->call($method, $url, ['status' => 'COMPLETED'])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect($this->application->fresh()->completed_at->equalTo($originalCompletion))->toBeTrue();
+
+    $this->application->update(['status' => ApplicationStatus::IN_PROGRESS]);
+
+    $this->freezeSecond();
+    actingAs($actor)->call($method, $url, ['status' => 'COMPLETED'])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect($this->application->fresh()->completed_at->equalTo(now()))->toBeTrue();
+})->with([
+    'admin' => ['ADMIN', 'PATCH', 'admin.applications.updateStatus'],
+    'operator' => ['TEAM', 'POST', 'team.applications.status'],
+]);

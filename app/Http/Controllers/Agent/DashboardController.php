@@ -27,15 +27,12 @@ class DashboardController extends Controller
         $sessions = SessionResolver::all();
         $currentSessionLabel = SessionResolver::activeSessionLabel($request->get('session'));
 
-        $giftGroups = ! $isSubAgent ? $this->dashboardService->getMilestoneGroups($agentId, $currentSessionLabel) : [];
-
         return view('agent.dashboard', [
             'sessions' => $sessions,
             'currentSessionLabel' => $currentSessionLabel,
             'stats' => $this->dashboardService->getStats($agentId, $currentSessionLabel, $subAgentId),
             'monthlyApplications' => $this->dashboardService->getMonthlyApplications($agentId, $currentSessionLabel, $subAgentId),
             'recentApplications' => $this->dashboardService->getRecentApplications($agentId, $currentSessionLabel, $subAgentId),
-            'giftGroups' => $giftGroups,
             'isSubAgent' => $isSubAgent,
         ]);
     }

@@ -214,7 +214,7 @@ class Application extends Model implements HasMedia
     {
         $this->update([
             'status' => ApplicationStatus::COMPLETED,
-            'completed_at' => now(),
+            'completed_at' => $this->isCompleted() ? ($this->completed_at ?? now()) : now(),
         ]);
     }
 

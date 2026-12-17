@@ -85,7 +85,9 @@
         .gift-card__img {
             width: 100%;
             height: 180px;
-            object-fit: cover;
+            object-fit: contain;
+            padding: 0.5rem;
+            background: var(--ink-50, #f8fafc);
             display: block;
             border-bottom: 1px solid var(--ink-100);
         }
@@ -219,13 +221,33 @@
         </div>
     @endif
 
-    <div class="gift-grid">
-        @forelse($gifts as $gift)
+    <form method="GET" action="{{ route('admin.gifts.index') }}" class="d-flex flex-wrap align-items-end mb-4">
+        <div class="mr-2">
+            <label for="gift-service" class="font-weight-bold mb-1">Service</label>
+            <select name="service_id" id="gift-service" class="custom-select">
+                <option value="">All services</option>
+                @foreach ($services as $service)
+                    <option value="{{ $service->id }}" @selected($serviceId === $service->id)>{{ $service->name }}</option>
+                @endforeach
+            </select>
+        </div>
+        <button type="submit" class="btn btn-outline-secondary">Filter gifts</button>
+        <div class="ml-auto mt-2">
+            <x-session-switcher :sessions="$sessions" :current-session-label="$currentSessionLabel" />
+        </div>
+    </form>
+
+    @forelse ($sections as $key => $section)
+        <section aria-labelledby="gift-section-{{ $key }}" class="mb-5">
+            <h2 id="gift-section-{{ $key }}" class="h5 font-weight-bold mb-3">{{ $section['title'] }}</h2>
+            <div class="gift-grid">
+        @foreach ($section['entries'] as $entry)
+            @php($gift = $entry['gift'])
             <div class="gift-card">
 
                 {{-- Gift image --}}
                 @if ($gift->hasMedia('gift_banner'))
-                    <img src="{{ $gift->getFirstMediaUrl('gift_banner') }}" alt="{{ $gift->name }}" class="gift-card__img" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                    <img src="{{ $gift->getFirstMediaUrl('gift_banner') }}" alt="{{ $gift->name }}" class="gift-card__img" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
                     <div class="gift-card__img-placeholder" style="display: none;">
                         <i class="fas fa-gift"></i>
                     </div>
@@ -237,14 +259,21 @@
 
                 <div class="gift-card__body">
                     <h3 class="gift-card__name">{{ $gift->name }}</h3>
-                    
+                    @if ($entry['minimum'] !== null)
+                        <p class="mb-3">
+                            <span class="custom-badge badge-success-soft">
+                                {{ number_format($entry['minimum']) }} completed {{ Str::plural('application', $entry['minimum']) }} required
+                            </span>
+                        </p>
+                    @endif
+
                     @if ($gift->description)
                         <p class="gift-card__desc">{{ $gift->description }}</p>
                     @endif
-                    
+
                     <div class="gift-card__meta">
                         <span class="custom-badge badge-info-soft">
-                            <i class="fas fa-calendar-alt mr-1"></i> {{ $gift->period_type }}
+                            <i class="fas fa-calendar-alt mr-1"></i> {{ $gift->period_type === 'session' ? 'Session '.$currentSessionLabel : ucfirst($gift->period_type) }}
                         </span>
                         
                         <span class="custom-badge badge-secondary-soft">
@@ -260,7 +289,7 @@
                 </div>
 
                 <div class="gift-card__footer">
-                    <a href="{{ route('admin.gifts.eligibility', $gift) }}" class="btn-gaction btn-gaction--eligibility">
+                    <a href="{{ route('admin.gifts.eligibility', ['gift' => $gift, 'session' => $currentSessionLabel]) }}" class="btn-gaction btn-gaction--eligibility">
                         <i class="fas fa-users"></i> Eligibility
                     </a>
                     
@@ -269,7 +298,7 @@
                     </a>
                     
                     <form action="{{ route('admin.gifts.destroy', $gift) }}" method="POST" class="d-inline ml-auto"
-                        onsubmit="event.preventDefault(); window.dispatchEvent(new CustomEvent('confirm-action', { detail: { form: this, title: 'Delete Gift?', message: 'Are you sure you want to delete {{ $gift->name }}?' } }));">
+                        onsubmit="event.preventDefault(); window.dispatchEvent(new CustomEvent('confirm-action', { detail: { form: this, title: 'Delete Gift?', message: @js('Are you sure you want to delete '.$gift->name.'?') } }));">
                         @csrf @method('DELETE')
                         <button type="submit" class="btn-gaction btn-gaction--delete" title="Delete Gift">
                             <i class="fas fa-trash"></i>
@@ -278,18 +307,13 @@
                 </div>
 
             </div>
-        @empty
-            <div class="gift-empty">
-                <i class="fas fa-box-open"></i>
-                <p>No gifts or rewards have been created yet.</p>
+        @endforeach
             </div>
-        @endforelse
-    </div>
-
-    @if ($gifts->hasPages())
-        <div class="gift-pagination">
-            {{ $gifts->links() }}
+        </section>
+    @empty
+        <div class="gift-empty">
+            <i class="fas fa-box-open"></i>
+            <p>{{ $serviceId ? 'No gifts match this service.' : 'No gifts or rewards have been created yet.' }}</p>
         </div>
-    @endif
-
+    @endforelse
 @endsection

@@ -46,7 +46,8 @@ beforeEach(function () {
 
 it('renders agent sidebar with More Services and without bottom illustration image', function () {
     $response = $this->actingAs($this->agent)->get(route('agent.dashboard'));
-    $response->assertSuccessful();
+    $response->assertSuccessful()
+        ->assertSee('<link rel="icon" type="image/png" href="'.asset('assets/images/fav3.png').'">', false);
 
     // Check "More Services" is present
     $response->assertSee('More Services');

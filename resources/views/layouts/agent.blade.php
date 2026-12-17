@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'EasyTax Agent')</title>
+    <link rel="icon" type="image/png" href="{{ asset('assets/images/fav3.png') }}">
 
     @include('layouts.partials.dashboard-styles', ['iconsUrl' => asset('vendor/fontawesome-free-6.4.0/css/all.min.css')])
 
@@ -375,8 +376,10 @@
         </div>
     </div>
 </div>
-<script src="{{ asset('vendor/jquery/jquery-3.6.4.min.js') }}"></script>
-<script src="{{ asset('vendor/bootstrap/js/bootstrap-4.6.2.bundle.min.js') }}"></script>
+@unless (request()->routeIs('agent.dashboard'))
+    <script src="{{ asset('vendor/jquery/jquery-3.6.4.min.js') }}"></script>
+    <script src="{{ asset('vendor/bootstrap/js/bootstrap-4.6.2.bundle.min.js') }}"></script>
+@endunless
 <script>
 (function(){
     const shell=document.getElementById('shell'),sidebar=document.getElementById('sidebar'),overlay=document.getElementById('sb-overlay'),mBtn=document.getElementById('sb-toggle');

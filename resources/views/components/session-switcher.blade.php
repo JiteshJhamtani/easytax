@@ -1,4 +1,4 @@
-@props(['sessions', 'currentSessionLabel'])
+@props(['sessions', 'currentSessionLabel', 'native' => false])
 
 <style>
     .session-switcher-btn {
@@ -36,7 +36,8 @@
         margin-left: 0.25rem;
         transition: transform 0.2s;
     }
-    .dropdown.show .session-switcher-btn i.fa-chevron-down {
+    .dropdown.show .session-switcher-btn i.fa-chevron-down,
+    .session-switcher-native[open] .session-switcher-btn i.fa-chevron-down {
         transform: rotate(180deg);
     }
     
@@ -80,15 +81,28 @@
         display: none;
         color: #16a34a;
     }
+    .session-switcher-native[open] > .dropdown-menu {
+        display: block;
+    }
 </style>
 
-<div class="dropdown d-inline-block">
-    <button class="session-switcher-btn" type="button" id="sessionDropdown" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-        <i class="far fa-calendar-alt"></i> 
-        <span>Session: {{ $currentSessionLabel }}</span>
-        <i class="fas fa-chevron-down"></i>
-    </button>
-    <div class="dropdown-menu dropdown-menu-right session-dropdown-menu animate fadeIn" aria-labelledby="sessionDropdown">
+@if ($native)
+    <details class="dropdown d-inline-block session-switcher-native" x-data @click.outside="$el.open = false"
+        @keydown.escape.window="if ($el.open) { $el.open = false; $el.querySelector('summary').focus() }">
+        <summary class="session-switcher-btn" id="sessionDropdown">
+            <i class="far fa-calendar-alt" aria-hidden="true"></i>
+            <span>Session: {{ $currentSessionLabel }}</span>
+            <i class="fas fa-chevron-down" aria-hidden="true"></i>
+        </summary>
+@else
+    <div class="dropdown d-inline-block">
+        <button class="session-switcher-btn" type="button" id="sessionDropdown" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+            <i class="far fa-calendar-alt" aria-hidden="true"></i>
+            <span>Session: {{ $currentSessionLabel }}</span>
+            <i class="fas fa-chevron-down" aria-hidden="true"></i>
+        </button>
+@endif
+    <div class="dropdown-menu dropdown-menu-right session-dropdown-menu" aria-labelledby="sessionDropdown">
         <div class="px-3 py-2 mb-1 text-uppercase text-muted" style="font-size: 0.68rem; font-weight: 800; letter-spacing: 0.05em;">
             Select Financial Cycle
         </div>
@@ -100,4 +114,8 @@
             </a>
         @endforeach
     </div>
-</div>
+@if ($native)
+    </details>
+@else
+    </div>
+@endif

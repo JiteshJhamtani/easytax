@@ -21,6 +21,19 @@ class GiftPeriodResolver
         };
     }
 
+    public function resolveInSession(string $periodType, array $session, ?int $year = null, ?int $quarter = null, ?int $month = null): array
+    {
+        $date = $this->sessionReferenceDate($session);
+        [$from, $to] = $this->resolve($periodType, $year ?? $date->year, $quarter ?? $date->quarter, $month ?? $date->month, $session['label']);
+
+        return [max($from, $session['from']), min($to, $session['to'])];
+    }
+
+    public function sessionReferenceDate(array $session): Carbon
+    {
+        return min(max(now(), $session['from']), $session['to']);
+    }
+
     private function monthly(int $year, int $month): array
     {
         $start = Carbon::create($year, $month, 1)->startOfDay();

@@ -51,10 +51,20 @@ class GiftEligibilityService
 
                 return [
                     'agent' => $agent,
-                    'eligible' => $this->isEligible($gift, $counts),
+                    'eligible' => $this->isEligibleFromTotals($gift, $counts->pluck('total', 'service_id')),
                     'counts' => $counts,
                 ];
             });
+    }
+
+    public function qualificationOptions(Gift $gift): Collection
+    {
+        return $gift->conditionGroups
+            ->filter(fn ($group) => $group->conditions->isNotEmpty())
+            ->map(fn ($group) => $group->conditions->groupBy('service_id')
+                ->map(fn (Collection $conditions) => $conditions->sortByDesc('min_count')->first())
+                ->values())
+            ->values();
     }
 
     /**
@@ -64,30 +74,9 @@ class GiftEligibilityService
     public function isEligibleFromTotals(Gift $gift, Collection $totalsByServiceId): bool
     {
         foreach ($gift->conditionGroups as $group) {
-            $groupPasses = true;
+            $groupPasses = $group->conditions->isNotEmpty();
             foreach ($group->conditions as $condition) {
                 $total = (int) ($totalsByServiceId->get($condition->service_id) ?? 0);
-                if ($total < $condition->min_count) {
-                    $groupPasses = false;
-                    break;
-                }
-            }
-            if ($groupPasses) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    // Used internally by getResults
-    private function isEligible(Gift $gift, Collection $counts): bool
-    {
-        foreach ($gift->conditionGroups as $group) {
-            $groupPasses = true;
-            foreach ($group->conditions as $condition) {
-                $row = $counts->get($condition->service_id);
-                $total = $row ? (int) $row->total : 0;
                 if ($total < $condition->min_count) {
                     $groupPasses = false;
                     break;

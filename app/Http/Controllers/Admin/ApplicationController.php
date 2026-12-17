@@ -655,17 +655,21 @@ class ApplicationController extends Controller
             'status' => 'required|string|in:IN_PROGRESS,E_FILING,OTP_VERIFICATION,COMPLETED,UNDER_REVIEW,DOCUMENTS_REQUIRED,REJECTED,CANCELLED,SUBMITTED',
         ]);
 
-        DB::transaction(function () use ($application, $request) {
-            $application->update(['status' => $request->status]);
+        $application = DB::transaction(function () use ($application, $request): Application {
+            $application = Application::query()->lockForUpdate()->findOrFail($application->id);
 
             if ($request->status === 'COMPLETED') {
-                $application->update(['completed_at' => now()]);
+                $application->markAsCompleted();
+            } else {
+                $application->update(['status' => $request->status]);
             }
 
             activity('application')
                 ->performedOn($application)
                 ->causedBy(auth()->user())
                 ->log('Status updated to '.$request->status);
+
+            return $application;
         });
 
         if ($request->status === 'COMPLETED') {
@@ -683,7 +687,7 @@ class ApplicationController extends Controller
                             'status' => 'COMPLETED',
                             'arn_number' => $application->arn_number ?? null,
                             'deliverable_url' => $deliverableUrl,
-                            'completed_at' => now()->toIso8601String(),
+                            'completed_at' => $application->completed_at->toIso8601String(),
                         ]);
                     }
                 } catch (\Exception $e) {

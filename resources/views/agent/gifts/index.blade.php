@@ -51,7 +51,7 @@
                         
                         $targetCount = $isSingle ? $milestone['min_count'] : 'Multi';
                         $currentCount = $isSingle ? $group['agent_count'] : '—';
-                        $remaining = $isSingle ? $milestone['needed'] : ($milestone['unlocked'] ? 0 : 'See Rules');
+                        $remaining = $milestone['needed'];
                         $isUnlocked = (bool) $milestone['unlocked'];
                     @endphp
 
@@ -71,7 +71,7 @@
                             <div class="luxury-gift-main">
                                 <h4 class="luxury-gift-title" title="{{ $giftName }}">{{ Str::limit($giftName, 40) }}</h4>
                                 <div class="luxury-gift-period mt-2">
-                                    <span class="period-badge"><i class="fas fa-calendar-alt mr-1"></i> {{ ucfirst($group['period_type']) }}</span>
+                                    <span class="period-badge"><i class="fas fa-calendar-alt mr-1"></i> {{ $group['period_type'] === 'session' ? 'Session '.$group['period_range'] : ucfirst($group['period_type']) }}</span>
                                     @if($isSingle)
                                         <span class="period-badge bg-light text-dark border ml-1"><i class="fas fa-tag mr-1"></i> {{ $group['service_name'] }}</span>
                                     @else
@@ -87,7 +87,7 @@
                                     <span class="stat-value text-dark">{{ $targetCount }}</span>
                                 </div>
                                 <div class="stat-col">
-                                    <span class="stat-label">Submitted</span>
+                                    <span class="stat-label">Completed</span>
                                     <span class="stat-value text-dark">{{ $currentCount }}</span>
                                 </div>
                                 <div class="stat-col">
@@ -109,7 +109,7 @@
                                 <button class="btn-luxury-action btn-view-gift" 
                                         title="View Requirements"
                                         data-milestone="{{ json_encode(array_merge($milestone, ['service_name' => $group['service_name'] ?? null, 'agent_count' => $group['agent_count'] ?? null])) }}"
-                                        data-period="{{ ucfirst($group['period_type']) }}">
+                                        data-period="{{ $group['period_type'] === 'session' ? 'Session '.$group['period_range'] : ucfirst($group['period_type']) }}">
                                     <i class="fas fa-ellipsis-h"></i>
                                 </button>
                             </div>
@@ -224,7 +224,7 @@
             align-items: center;
             justify-content: center;
         }
-        .luxury-gift-image img { width: 100%; height: 100%; object-fit: cover; }
+        .luxury-gift-image img { width: 100%; height: 100%; object-fit: contain; }
         .placeholder-image { font-size: 1.5rem; opacity: 0.4; }
 
         .luxury-gift-main { 
@@ -366,7 +366,7 @@
             width: 70px; height: 70px; border-radius: 12px; background: #f8f9fa;
             border: 1px solid #e8ecf0; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0;
         }
-        .modal-image-wrapper img { width: 100%; height: 100%; object-fit: cover; }
+        .modal-image-wrapper img { width: 100%; height: 100%; object-fit: contain; }
         
         .modal-condition-item {
             display: flex; justify-content: space-between; align-items: center;
@@ -424,7 +424,7 @@
                 
                 // 1. Populate Header & Image
                 document.getElementById('modalGiftTitle').textContent = milestone.name;
-                document.getElementById('modalGiftPeriod').innerHTML = `<i class="fas fa-calendar-alt mr-1"></i> ${period}`;
+                document.getElementById('modalGiftPeriod').textContent = period;
                 
                 const imgEl = document.getElementById('modalGiftImage');
                 const placeholder = document.getElementById('modalGiftPlaceholder');
@@ -446,44 +446,46 @@
                     statusEl.innerHTML = '<span class="text-warning" style="font-weight: 800; font-size: 0.9rem;"><i class="fas fa-clock mr-1"></i> In Progress</span>';
                 }
 
-                // 3. Populate Requirements List
                 const conditionsList = document.getElementById('modalConditionsList');
-                conditionsList.innerHTML = ''; // Clear old data
-                
-                // Check if it's a multi-service gift (it will have a 'conditions' array from your Controller)
-                if (milestone.conditions && milestone.conditions.length > 0) {
-                    milestone.conditions.forEach(cond => {
-                        const isDone = cond.agent_count >= cond.min_count;
-                        const progressClass = isDone ? 'progress-success' : 'progress-pending';
-                        const checkIcon = isDone ? '<i class="fas fa-check-circle text-success ml-2"></i>' : '';
-                        
-                        conditionsList.innerHTML += `
-                            <div class="modal-condition-item">
-                                <span class="modal-condition-name">${cond.service_name}</span>
-                                <span class="modal-condition-progress ${progressClass}">
-                                    ${cond.agent_count} / ${cond.min_count} ${checkIcon}
-                                </span>
-                            </div>
-                        `;
-                    });
-                } else {
-                    // Single-Service Gifts
-                    const needed = milestone.min_count;
-                    const have = typeof milestone.agent_count === 'number' ? milestone.agent_count : (milestone.unlocked ? needed : Math.max(0, needed - (milestone.needed || 0)));
-                    const isDone = have >= needed;
-                    const progressClass = isDone ? 'progress-success' : 'progress-pending';
-                    const checkIcon = isDone ? '<i class="fas fa-check-circle text-success ml-2"></i>' : '';
-                    const label = milestone.service_name ? `${milestone.service_name} Required` : 'Total Applications Required';
+                conditionsList.replaceChildren();
 
-                    conditionsList.innerHTML = `
-                        <div class="modal-condition-item">
-                            <span class="modal-condition-name">${label}</span>
-                            <span class="modal-condition-progress ${progressClass}">
-                                ${have} / ${needed} ${checkIcon}
-                            </span>
-                        </div>
-                    `;
+                const groups = milestone.condition_groups ?? [[{
+                    service_name: milestone.service_name,
+                    agent_count: milestone.agent_count,
+                    min_count: milestone.min_count,
+                }]];
+
+                if (groups.length > 1) {
+                    const hint = document.createElement('p');
+                    hint.textContent = 'Complete all targets in any one option.';
+                    conditionsList.append(hint);
                 }
+
+                groups.forEach((conditions, index) => {
+                    if (groups.length > 1) {
+                        const heading = document.createElement('h6');
+                        heading.className = 'mt-3 mb-1';
+                        heading.textContent = 'Option ' + (index + 1);
+                        conditionsList.append(heading);
+                    }
+
+                    conditions.forEach(condition => {
+                        const row = document.createElement('div');
+                        row.className = 'modal-condition-item';
+
+                        const name = document.createElement('span');
+                        name.className = 'modal-condition-name';
+                        name.textContent = condition.service_name;
+
+                        const progress = document.createElement('span');
+                        const isDone = condition.agent_count >= condition.min_count;
+                        progress.className = 'modal-condition-progress ' + (isDone ? 'progress-success' : 'progress-pending');
+                        progress.textContent = condition.agent_count + ' / ' + condition.min_count;
+
+                        row.append(name, progress);
+                        conditionsList.append(row);
+                    });
+                });
 
                 // 4. Show Modal with animation
                 modalOverlay.style.display = 'flex';

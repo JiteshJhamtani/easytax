@@ -5,16 +5,55 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Gift;
 use App\Models\Service;
+use App\Services\SessionResolver;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class GiftController extends Controller
 {
-    public function index()
+    public function index(Request $request): View
     {
-        $gifts = Gift::withCount('conditionGroups')->latest()->paginate(15);
+        $gifts = Gift::with('conditionGroups.conditions.service', 'media')
+            ->withCount('conditionGroups')
+            ->get()
+            ->map(function (Gift $gift): array {
+                $services = $gift->conditionGroups->flatMap->conditions->pluck('service')->filter()->unique('id');
+                $minimum = $gift->conditionGroups->filter(fn ($group) => $group->conditions->isNotEmpty())
+                    ->min(fn ($group) => $group->conditions->groupBy('service_id')
+                        ->sum(fn ($conditions) => $conditions->max('min_count')));
 
-        return view('admin.gifts.index', compact('gifts'));
+                return ['gift' => $gift, 'services' => $services, 'minimum' => $minimum];
+            });
+
+        $services = $gifts->flatMap(fn (array $entry) => $entry['services'])->unique('id')->sortBy('name');
+        $serviceId = $request->integer('service_id');
+        $sections = $gifts
+            ->filter(fn (array $entry): bool => ! $serviceId || $entry['services']->contains('id', $serviceId))
+            ->groupBy(fn (array $entry): string => match ($entry['services']->count()) {
+                0 => 'unconfigured',
+                1 => 'service-'.$entry['services']->first()->id,
+                default => 'multi',
+            })
+            ->map(fn ($entries, string $key): array => [
+                'title' => match ($key) {
+                    'multi' => 'Multi-service rewards',
+                    'unconfigured' => 'Gifts without service rules',
+                    default => $entries->first()['services']->first()->name,
+                },
+                'entries' => $entries->sortBy([
+                    fn (array $left, array $right): int => ($left['minimum'] ?? PHP_INT_MAX) <=> ($right['minimum'] ?? PHP_INT_MAX),
+                    fn (array $left, array $right): int => strcasecmp($left['gift']->name, $right['gift']->name),
+                ]),
+            ])->sortBy(fn (array $section, string $key): string => (str_starts_with($key, 'service-') ? '0' : '1').$section['title'], SORT_NATURAL | SORT_FLAG_CASE);
+
+        return view('admin.gifts.index', [
+            'sections' => $sections,
+            'services' => $services,
+            'serviceId' => $serviceId,
+            'sessions' => SessionResolver::all(),
+            'currentSessionLabel' => SessionResolver::activeSessionLabel(),
+        ]);
     }
 
     public function create()
@@ -29,7 +68,7 @@ class GiftController extends Controller
         $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'period_type' => 'required|in:monthly,quarterly,yearly,session',
+            'period_type' => 'nullable|in:monthly,quarterly,yearly,session',
             'banner' => 'nullable|image|mimes:jpeg,png,webp,jpg|max:10240',
             'groups' => 'required|array|min:1',
             'groups.*.conditions' => 'required|array|min:1',
@@ -41,7 +80,7 @@ class GiftController extends Controller
             $gift = Gift::create([
                 'name' => $request->name,
                 'description' => $request->description,
-                'period_type' => $request->period_type,
+                'period_type' => $request->input('period_type') ?? 'session',
                 'is_active' => $request->boolean('is_active'),
             ]);
 
@@ -81,7 +120,7 @@ class GiftController extends Controller
         $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'period_type' => 'required|in:monthly,quarterly,yearly,session',
+            'period_type' => 'nullable|in:monthly,quarterly,yearly,session',
             'banner' => 'nullable|image|mimes:jpeg,png,webp,jpg|max:10240',
             'groups' => 'required|array|min:1',
             'groups.*.conditions' => 'required|array|min:1',
@@ -93,7 +132,7 @@ class GiftController extends Controller
             $gift->update([
                 'name' => $request->name,
                 'description' => $request->description,
-                'period_type' => $request->period_type,
+                'period_type' => $request->input('period_type') ?? $gift->period_type,
                 'is_active' => $request->boolean('is_active'),
             ]);
 

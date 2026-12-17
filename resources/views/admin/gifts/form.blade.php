@@ -235,13 +235,13 @@
                     </div>
                     <div class="col-md-3">
                         <div class="form-group">
-                            <label class="custom-label" for="period_type">Period Type <span class="req">*</span></label>
-                            <select id="period_type" name="period_type" class="custom-input @error('period_type') is-invalid @enderror" required>
-                                <option value="">— Select —</option>
-                                @foreach(['monthly' => 'Monthly', 'quarterly' => 'Quarterly', 'yearly' => 'Yearly', 'session' => 'Per Session (S1/S2)'] as $value => $label)
-                                    <option value="{{ $value }}" @selected(old('period_type', $gift->period_type ?? '') === $value)>{{ $label }}</option>
+                            <label class="custom-label" for="period_type">Reward period <span class="req">*</span></label>
+                            <select id="period_type" name="period_type" class="custom-input @error('period_type') is-invalid @enderror" required aria-describedby="reward-period-hint">
+                                @foreach (['session' => 'Financial session (S1/S2)', 'monthly' => 'Monthly', 'quarterly' => 'Quarterly', 'yearly' => 'Yearly'] as $value => $label)
+                                    <option value="{{ $value }}" @selected(old('period_type', $gift->period_type ?? 'session') === $value)>{{ $label }}</option>
                                 @endforeach
                             </select>
+                            <small id="reward-period-hint" class="form-text text-muted">Session rewards count completions within the selected financial session.</small>
                             @error('period_type')<span class="invalid-feedback">{{ $message }}</span>@enderror
                         </div>
                     </div>

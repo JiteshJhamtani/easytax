@@ -95,6 +95,7 @@ it('allows admin to update gift banner image and replaces old media', function (
     $this->actingAs($agent)->get(route('agent.dashboard'))
         ->assertSuccessful()
         ->assertSee('src="'.$banner->getUrl('milestone-icon').'"', false)
+        ->assertSee('href="'.$banner->getUrl().'"', false)
         ->assertSee('data-src="'.$banner->getUrl().'"', false)
         ->assertDontSee(' src="'.$banner->getUrl().'"', false);
 });

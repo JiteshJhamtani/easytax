@@ -82,7 +82,7 @@
     .gm-tooltip--last::after { left: auto; right: 36px; transform: none; }
 
     /* Inner Tooltip Content */
-    .gm-tooltip__img { width: 100%; max-height: 100px; object-fit: cover; border-radius: 8px; margin-bottom: 0.6rem; display: block; }
+    .gm-tooltip__img { width: 100%; max-height: 140px; object-fit: contain; border-radius: 8px; margin-bottom: 0.6rem; display: block; }
     .gm-tooltip__name { font-size: 0.9rem; font-weight: 800; margin-bottom: 0.75rem; color: #111827; line-height: 1.3; }
     .gm-tooltip__row { font-size: 0.75rem; color: #6b7280; display: flex; justify-content: space-between; margin-top: 0.4rem; }
     .gm-tooltip__row span:last-child { color: #111827; font-weight: 700; }

@@ -113,11 +113,13 @@ class ServiceController extends Controller
         }
 
         $grouped = [];
+        $session = SessionResolver::active();
+        $periodResolver = app(GiftPeriodResolver::class);
         $annualPackageService = Service::where('slug', 'gst-annual-package')->first();
 
         foreach ($gifts->groupBy('period_type') as $periodType => $periodGifts) {
 
-            [$from, $to] = $this->periodRange($periodType);
+            [$from, $to] = $periodResolver->resolveInSession($periodType, $session);
 
             // 2. THE NEW UPSell LOGIC ("Same Client PAN Matching")
             $query = Application::where('agent_id', $agent->id)
@@ -172,7 +174,9 @@ class ServiceController extends Controller
             $grouped[] = [
                 'period_type' => $periodType,
                 'period_label' => $this->periodLabel($periodType),
-                'period_range' => $this->periodRangeLabel($periodType),
+                'period_range' => $periodType === 'session'
+                    ? $session['label']
+                    : $from->format('j M Y').' – '.$to->format('j M Y'),
                 'count' => $count,
                 'color' => substr($periodType, 0, 1),
                 'max_threshold' => $maxThreshold,
@@ -193,30 +197,14 @@ class ServiceController extends Controller
         return $grouped;
     }
 
-    private function periodRange(string $periodType): array
-    {
-        return (new GiftPeriodResolver)->resolve($periodType);
-    }
-
     private function periodLabel(string $periodType): string
     {
         return match ($periodType) {
             'monthly' => 'This month',
             'quarterly' => 'This quarter',
             'yearly' => 'This year',
-            'session' => 'Current Session',
+            'session' => SessionResolver::activeSessionLabel() === SessionResolver::current()['label'] ? 'Current Session' : 'Selected Session',
             default => ucfirst($periodType),
-        };
-    }
-
-    private function periodRangeLabel(string $periodType): string
-    {
-        return match ($periodType) {
-            'monthly' => now()->format('F Y'),
-            'quarterly' => now()->startOfQuarter()->format('j F').' - '.now()->endOfQuarter()->format('j F'),
-            'yearly' => (string) now()->year,
-            'session' => SessionResolver::current()['label'],
-            default => '',
         };
     }
 }

@@ -61,6 +61,8 @@ it('allows admin to toggle agent active and suspended status', function () {
 });
 
 it('allows admin to view dashboard with dynamic top agents section and query via ajax', function () {
+    User::factory()->count(15)->create(['role' => 'AGENT', 'is_active' => true]);
+
     $this->actingAs($this->admin)
         ->get(route('admin.dashboard'))
         ->assertSuccessful()

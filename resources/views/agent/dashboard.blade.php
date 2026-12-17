@@ -11,7 +11,7 @@
                 <p class="text-muted small m-0 mt-1">Here is what's happening with your applications today.</p>
             </div>
             <div class="d-flex align-items-center" style="gap: 1rem;">
-                <x-session-switcher :sessions="$sessions" :current-session-label="$currentSessionLabel" />
+                <x-session-switcher :sessions="$sessions" :current-session-label="$currentSessionLabel" :native="true" />
                 <a href="{{ route('services.index') }}" class="btn btn-primary shadow-sm" style="border-radius: 8px; font-weight: 600;">
                     <i class="fas fa-plus mr-2"></i> New Application
                 </a>
@@ -59,31 +59,9 @@
             </div>
         </div>
         
-        {{-- 3. GIFT MILESTONES --}}
-        @if (!empty($giftGroups))
-            <div class="mt-5 mb-4">
-                <div class="d-flex justify-content-between align-items-center mb-4 px-2">
-                    <div class="d-flex align-items-center">
-                        <div class="mr-3" style="font-size: 2rem;">🎁</div>
-                        <div>
-                            <h3 class="font-weight-bold text-dark m-0" style="font-size: 1.25rem;">Your gift milestones</h3>
-                            <p class="text-muted small m-0 mt-1">Keep submitting to unlock more rewards</p>
-                        </div>
-                    </div>
-                    <a href="{{ route('agent.gifts') }}" class="btn btn-sm btn-outline-secondary" style="border-radius: 8px; font-weight: 600;">View All</a>
-                </div>
-
-                <div class="gift-groups-grid">
-                    @foreach ($giftGroups as $groupIdx => $group)
-                        @if ($group['type'] === 'single')
-                            @include('agent.partials.gift-timeline-single', ['group' => $group])
-                        @else
-                            @include('agent.partials.gift-timeline-multi', ['group' => $group])
-                        @endif
-                    @endforeach
-                </div>
-            </div>
-        @endif
+        @unless ($isSubAgent)
+            <livewire:agent.gift-milestones :session-label="$currentSessionLabel" />
+        @endunless
 
         {{-- 4. RECENT APPLICATIONS TABLE --}}
         @include('agent.partials.recent-applications-table', ['recentApplications' => $recentApplications])

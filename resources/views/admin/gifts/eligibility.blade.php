@@ -4,7 +4,6 @@
 
 @section('css')
     <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap4.min.css">
-    <link rel="stylesheet" href="https://cdn.datatables.net/buttons/2.4.1/css/buttons.bootstrap4.min.css">
     <style>
         /* ── PAGE HEADER ── */
         .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; }
@@ -43,7 +42,7 @@
             border: 1px solid var(--border); border-left: 4px solid var(--green);
         }
         .hero-img {
-            width: 100px; height: 100px; object-fit: cover; border-radius: 12px;
+            width: 100px; height: 100px; object-fit: contain; border-radius: 12px;
             border: 1px solid var(--ink-100); flex-shrink: 0; box-shadow: 0 2px 8px rgba(0,0,0,0.05);
         }
         .hero-placeholder {
@@ -146,21 +145,21 @@
             <select id="gift-select" class="filter-control" style="width:250px">
                 <option value="">— Select a gift —</option>
                 @foreach($gifts as $g)
-                    <option value="{{ $g->id }}" data-period="{{ $g->period_type }}">{{ $g->name }}</option>
+                    <option value="{{ $g->id }}" @selected($gift?->id === $g->id)>{{ $g->name }}</option>
                 @endforeach
             </select>
         </div>
 
         <div class="filter-group" id="wrap-year" style="display:none">
             <span class="filter-label">Year</span>
-            <input type="number" id="filter-year" class="filter-control" value="{{ now()->year }}" min="2020" max="2099" style="width:100px">
+            <input type="number" id="filter-year" class="filter-control" value="{{ $year }}" min="2020" max="2099" style="width:100px">
         </div>
 
         <div class="filter-group" id="wrap-quarter" style="display:none">
             <span class="filter-label">Quarter</span>
             <select id="filter-quarter" class="filter-control" style="width:160px">
                 @foreach([1=>'Q1 (Jan–Mar)',2=>'Q2 (Apr–Jun)',3=>'Q3 (Jul–Sep)',4=>'Q4 (Oct–Dec)'] as $q => $lbl)
-                    <option value="{{ $q }}" {{ now()->quarter == $q ? 'selected' : '' }}>{{ $lbl }}</option>
+                    <option value="{{ $q }}" @selected($quarter === $q)>{{ $lbl }}</option>
                 @endforeach
             </select>
         </div>
@@ -169,7 +168,7 @@
             <span class="filter-label">Month</span>
             <select id="filter-month" class="filter-control" style="width:140px">
                 @foreach(range(1,12) as $m)
-                    <option value="{{ $m }}" {{ now()->month == $m ? 'selected' : '' }}>
+                    <option value="{{ $m }}" @selected($month === $m)>
                         {{ \Carbon\Carbon::create(null,$m)->format('F') }}
                     </option>
                 @endforeach
@@ -180,7 +179,9 @@
             <span class="filter-label">Financial Session</span>
             <select id="filter-session" class="filter-control" style="width:180px">
                 @foreach($sessions ?? [] as $s)
-                    <option value="{{ $s['label'] }}" {{ ($session ?? '') === $s['label'] ? 'selected' : '' }}>{{ $s['label'] }}</option>
+                    @php($referenceDate = min(max($currentDate, $s['from']), $s['to']))
+                    <option value="{{ $s['label'] }}" data-year="{{ $referenceDate->year }}" data-quarter="{{ $referenceDate->quarter }}"
+                        data-month="{{ $referenceDate->month }}" @selected($session === $s['label'])>{{ $s['label'] }}</option>
                 @endforeach
             </select>
         </div>
@@ -195,13 +196,16 @@
     {{-- ── Table Section ── --}}
     <div id="table-section" style="display:none">
         <div class="table-card">
-            <div class="table-header">
+            <div class="table-header flex-wrap">
                 <p class="table-title">Agent Eligibility Roster</p>
                 <div class="view-pills">
-                    <button class="pill-btn active" data-filter="all">All Agents</button>
-                    <button class="pill-btn pill-btn--eligible" data-filter="yes">Eligible</button>
-                    <button class="pill-btn pill-btn--ineligible" data-filter="no">Not Eligible</button>
+                    <button type="button" @class(['pill-btn', 'active' => $filter === 'all']) data-filter="all">All Agents</button>
+                    <button type="button" @class(['pill-btn pill-btn--eligible', 'active' => $filter === 'eligible']) data-filter="eligible">Eligible</button>
+                    <button type="button" @class(['pill-btn pill-btn--ineligible', 'active' => $filter === 'ineligible']) data-filter="ineligible">Not Eligible</button>
                 </div>
+                <button type="button" class="dt-button" id="btn-export" disabled>
+                    <i class="fas fa-download mr-1" aria-hidden="true"></i> Export CSV
+                </button>
             </div>
             <div>
                 <table id="eligibility-table" class="responsive-card-table table w-100">
@@ -224,15 +228,14 @@
 @section('js')
     <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
     <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap4.min.js"></script>
-    <script src="https://cdn.datatables.net/buttons/2.4.1/js/dataTables.buttons.min.js"></script>
-    <script src="https://cdn.datatables.net/buttons/2.4.1/js/buttons.bootstrap4.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-    <script src="https://cdn.datatables.net/buttons/2.4.1/js/buttons.html5.min.js"></script>
-    <script src="https://cdn.datatables.net/buttons/2.4.1/js/buttons.print.min.js"></script>
 
     <script>
-        const giftsData = @json($giftsJson);
+        const giftsData = @js($giftsJson);
         let dt = null;
+        let appliedFilters;
+        const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[character]);
 
         function getParams() {
             return {
@@ -241,6 +244,7 @@
                 quarter: $('#filter-quarter').val(),
                 month:   $('#filter-month').val(),
                 session: $('#filter-session').val(),
+                filter: $('.pill-btn.active').data('filter') ?? 'all',
             };
         }
 
@@ -256,7 +260,7 @@
 
         function renderHero(gift) {
             const img = gift.banner_url
-                ? `<img src="${gift.banner_url}" class="hero-img" alt="${gift.name}">`
+                ? `<img src="${escapeHtml(gift.banner_url)}" class="hero-img" alt="">`
                 : `<div class="hero-placeholder"><i class="fas fa-gift"></i></div>`;
 
             const statusBadge = gift.is_active
@@ -267,10 +271,10 @@
                 <div class="hero-card">
                     ${img}
                     <div class="hero-info">
-                        <p class="hero-name">${gift.name}</p>
-                        ${gift.description ? `<p class="hero-desc">${gift.description}</p>` : ''}
+                        <p class="hero-name">${escapeHtml(gift.name)}</p>
+                        ${gift.description ? `<p class="hero-desc">${escapeHtml(gift.description)}</p>` : ''}
                         <div class="hero-badges">
-                            <span class="custom-badge badge-info-soft"><i class="fas fa-calendar-alt mr-1"></i> ${gift.period_type}</span>
+                            <span class="custom-badge badge-info-soft"><i class="fas fa-calendar-alt mr-1"></i> ${escapeHtml(gift.period_type)}</span>
                             ${statusBadge}
                         </div>
                     </div>
@@ -295,7 +299,7 @@
         function renderConditions(gift) {
             const groups = gift.conditionGroups.map((g, i) => {
                 const conds = g.conditions.map((c, j) =>
-                    `${j > 0 ? '<span class="cond-and">AND</span>' : ''}<span class="cond-item">${c.service_name} &ge; ${c.min_count}</span>`
+                    `${j > 0 ? '<span class="cond-and">AND</span>' : ''}<span class="cond-item">${escapeHtml(c.service_name)} &ge; ${c.min_count}</span>`
                 ).join('');
                 return `${i > 0 ? '<span class="cond-or-sep">OR</span>' : ''}<div class="cond-group-pill">${conds}</div>`;
             }).join('');
@@ -311,25 +315,36 @@
         function loadTable(gift) {
             const cols = uniqueConditions(gift);
             if (dt) dt.destroy();
-            $('#eligibility-table').empty();
+            $('#btn-export').prop('disabled', true);
+            $('#eligibility-table').empty().off('xhr.dt.giftEligibility').on('xhr.dt.giftEligibility', function(e, settings, json) {
+                if (!json) return;
 
-            const serviceThs = cols.map(c => `<th class="text-center">${c.service_name}</th>`).join('');
+                const total = json.recordsFiltered;
+                const eligible = json.eligible_total;
+                $('#stat-total').text(total);
+                $('#stat-eligible').text(eligible);
+                $('#stat-not').text(total - eligible);
+                $('#btn-export').prop('disabled', false);
+            });
+
+            const serviceThs = cols.map(c => `<th class="text-center">${escapeHtml(c.service_name)}</th>`).join('');
             $('#eligibility-table').html(`
                 <thead><tr><th>Agent</th><th>Code</th>${serviceThs}<th class="text-center">Status</th></tr></thead><tbody></tbody>
             `);
 
             dt = $('#eligibility-table').DataTable({
                 processing: true, serverSide: true,
-                ajax: { url: '{{ route("admin.gifts.eligibility.hub") }}', data: d => Object.assign(d, getParams()) },
+                ajax: { url: '{{ route("admin.gifts.eligibility.hub") }}', data: d => Object.assign(d, appliedFilters) },
                 columns: [
                     { data: 'name', className: 'font-weight-bold text-dark' },
                     { data: 'agent_code', render: v => `<span class="agent-code">${v ?? '—'}</span>` },
                     ...cols.map(c => ({
                         data: `counts.${c.service_id}`, orderable: false, searchable: false, className: 'text-center',
                         render: val => {
-                            const count = val?.count ?? 0; const minCount = val?.min_count ?? c.min_count;
-                            const cls = count >= minCount ? 'count-met' : 'count-unmet';
-                            return `<span class="${cls}">${count}</span><span class="count-min"> / ${minCount}</span>`;
+                            const count = val?.count ?? 0;
+                            const targets = val?.targets ?? [c.min_count];
+                            const cls = count >= Math.min(...targets) ? 'count-met' : 'count-unmet';
+                            return `<span class="${cls}">${count}</span><span class="count-min"> / ${targets.join(' or ')}</span>`;
                         }
                     })),
                     {
@@ -339,18 +354,9 @@
                             : `<span class="custom-badge badge-danger-soft"><i class="fas fa-times"></i> Unmet</span>`
                     }
                 ],
-                dom: '<"d-flex justify-content-between align-items-center mb-3"Bf>rt<"d-flex justify-content-between mt-3"il>p',
-                buttons: [
-                    { extend: 'excelHtml5', className: 'dt-button', text: '<i class="fas fa-file-excel mr-1"></i> Export', title: `Eligibility - ${gift.name}` }
-                ],
+                dom: '<"mb-3"f>rt<"d-flex flex-wrap justify-content-between mt-3"il>p',
                 pageLength: 25,
                 language: { search: "_INPUT_", searchPlaceholder: "Search agents...", processing: '<i class="fas fa-circle-notch fa-spin mr-1"></i> Processing' }
-            });
-
-            $('#eligibility-table').on('xhr.dt', function(e, settings, json) {
-                if (!json) return;
-                const total = json.recordsFiltered ?? 0; const eligible = json.eligible_total ?? 0;
-                $('#stat-total').text(total); $('#stat-eligible').text(eligible); $('#stat-not').text(total - eligible);
             });
         }
 
@@ -359,7 +365,7 @@
             $('#wrap-year').toggle(periodType !== 'session');
             $('#wrap-quarter').toggle(periodType === 'quarterly');
             $('#wrap-month').toggle(periodType === 'monthly');
-            $('#wrap-session').toggle(periodType === 'session');
+            $('#wrap-session').show();
         }
 
         $('#gift-select').on('change', function() {
@@ -370,19 +376,38 @@
             }
             const gift = giftsData[giftId];
             showPeriodFields(gift.period_type); renderHero(gift); renderConditions(gift);
+            appliedFilters = getParams();
             $('#table-section').show(); $('#empty-state').hide(); loadTable(gift);
+        });
+
+        $('#filter-session').on('change', function() {
+            const period = $(this).find(':selected').data();
+            $('#filter-year').val(period.year);
+            $('#filter-quarter').val(period.quarter);
+            $('#filter-month').val(period.month);
         });
 
         $('#btn-apply').on('click', function() {
             const giftId = $('#gift-select').val();
-            if (giftId) loadTable(giftsData[giftId]);
+            if (!giftId || !$('#filter-year')[0].reportValidity()) return;
+            appliedFilters = getParams();
+            $('#btn-export').prop('disabled', true);
+            dt.ajax.reload();
         });
 
         $(document).on('click', '.pill-btn', function() {
             if (!dt) return;
             $('.pill-btn').removeClass('active'); $(this).addClass('active');
-            const filterVal = $(this).data('filter');
-            dt.column(dt.columns().count() - 1).search(filterVal === 'all' ? '' : filterVal).draw();
+            appliedFilters.filter = $(this).data('filter');
+            $('#btn-export').prop('disabled', true);
+            dt.ajax.reload();
         });
+
+        $('#btn-export').on('click', function() {
+            const query = new URLSearchParams({ ...appliedFilters, 'search[value]': dt.search() });
+            window.location.assign(@js(route('admin.gifts.eligibility.export')) + '?' + query);
+        });
+
+        $('#gift-select').trigger('change');
     </script>
 @endsection
