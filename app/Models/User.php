@@ -166,6 +166,11 @@ class User extends Authenticatable
         return in_array(strtoupper($this->role), ['ADMIN', 'SUPER_ADMIN', 'SUB-ADMIN']);
     }
 
+    public function canViewSystemHealth(): bool
+    {
+        return in_array(strtoupper($this->role), ['ADMIN', 'SUPER_ADMIN'], true);
+    }
+
     public function isAgent(): bool
     {
         return strtoupper($this->role) === 'AGENT';

@@ -9,19 +9,27 @@ use App\Models\AgentMarginLog;
 use App\Models\Application;
 use App\Models\PaymentLog;
 use App\Models\Service;
-use App\Models\ServicePricingRule;
 use App\Models\User;
 use App\Notifications\ApplicationSubmittedNotification;
+use App\Services\AgentFormDrafts;
 use App\Services\ApplicationDocumentService;
 use App\Services\ApplicationLogger;
+use App\Services\ApplicationPricing;
+use App\Services\ClientIdentity;
+use App\Services\DraftAttachments;
 use App\Services\FormValidator;
 use App\Services\ParentMarginRefundService;
 use App\Services\RazorpayService;
+use App\Services\ServiceCoupon;
 use App\Services\SubAgentPricingService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
+use stdClass;
 
 class ApplicationController extends Controller
 {
@@ -36,232 +44,150 @@ class ApplicationController extends Controller
         string $slug,
         FormValidator $validator,
         ApplicationDocumentService $applicationDocumentService
-    ) {
+    ): RedirectResponse {
         Log::info("Application submission started for slug: {$slug}");
 
         $service = Service::where('slug', $slug)
             ->where('active', true)
             ->firstOrFail();
 
-        $validated = $validator->validate($service->slug, $request->all());
+        abort_if(in_array(str_replace('_', '-', $service->slug), ['project-report', 'balance-sheet'], true), 404);
 
-        foreach ($request->all() as $key => $value) {
-            if (str_starts_with($key, 'director_') || str_starts_with($key, 'member_') || str_starts_with($key, 'partner_')) {
-                if (is_string($value)) {
-                    $validated[$key] = strip_tags(trim($value));
-                } else {
-                    $validated[$key] = $value;
-                }
-            }
+        $draftId = $request->validate(['draft_id' => 'nullable|uuid'])['draft_id'] ?? null;
+        if (! $draftId) {
+            abort_if($request->filled('reuse'), 422);
+            $validated = $validator->validate($service->slug, $request->all());
+
+            return $this->checkout($request, $service, $validated, $applicationDocumentService);
         }
 
-        // Sanitize Mobile Numbers globally
-        foreach ($validated as $key => $value) {
-            if (str_contains($key, 'mobile') || str_contains($key, 'phone')) {
-                if (is_string($value)) {
-                    $cleanNumber = preg_replace('/[^0-9]/', '', $value);
-                    if (strlen($cleanNumber) > 10) {
-                        if (str_starts_with($cleanNumber, '91')) {
-                            $cleanNumber = substr($cleanNumber, 2);
-                        } elseif (str_starts_with($cleanNumber, '0')) {
-                            $cleanNumber = substr($cleanNumber, 1);
-                        }
-                    }
-                    if (strlen($cleanNumber) > 10) {
-                        $cleanNumber = substr($cleanNumber, -10);
-                    }
-                    $validated[$key] = $cleanNumber;
-                }
-            }
+        $key = 'agent:'.hash('sha256', $request->user()->id.':'.$service->id.':'.$draftId);
+        $lock = Cache::lock($key, 120);
+        if (! $lock->get()) {
+            return back()->with('error', 'This application is already being submitted. Check My Applications before retrying.');
         }
 
-        Log::info('Form validation passed.');
-
-        // ==========================================
-        // DYNAMIC PRICING OVERRIDE ENGINE
-        // ==========================================
-        $finalPrice = $service->price;
-        $commission = $service->calculateCommission((float) $service->price);
-
-        if (in_array($service->slug, ['gst-return-filing', 'itr-filing', 'gst-annual-package'])) {
-
-            $rule = null;
-
-            if ($service->slug === 'gst-return-filing') {
-                $col1 = $validated['gst_type'] ?? '';
-                $col2 = $validated['annual_turnover_range'] ?? '';
-                $col3 = $validated['frequency_of_return'] ?? '';
-                $col4 = $validated['plan'] ?? '';
-
-                $rule = ServicePricingRule::where('service_id', $service->id)
-                    ->where(function ($q) use ($col1) {
-                        $q->where('gst_type', $col1)->orWhereNull('gst_type')->orWhere('gst_type', 'Any');
-                    })
-                    ->where(function ($q) use ($col2) {
-                        $q->where('turnover', $col2)->orWhereNull('turnover')->orWhere('turnover', 'Any');
-                    })
-                    ->where(function ($q) use ($col3) {
-                        $q->where('frequency', $col3)->orWhereNull('frequency')->orWhere('frequency', 'Any');
-                    })
-                    ->where(function ($q) use ($col4) {
-                        $q->where('plan', $col4)->orWhereNull('plan')->orWhere('plan', 'Any');
-                    })
-                    ->orderByRaw("(plan = 'Any' OR plan IS NULL) ASC")->first();
-
-            } elseif ($service->slug === 'gst-annual-package') {
-                $turnoverVal = $validated['turnover'] ?? 'Any';
-
-                $rule = ServicePricingRule::where('service_id', $service->id)
-                    ->where(function ($q) use ($turnoverVal) {
-                        $q->where('turnover', $turnoverVal)->orWhereNull('turnover')->orWhere('turnover', 'Any');
-                    })
-                    ->orderByRaw("(turnover = 'Any' OR turnover IS NULL) ASC")
-                    ->first();
-            } else {
-                // ITR TRUE DATABASE MAPPING
-                $itrTypeRaw = $request->input('itr_year_1');
-                $itrType = is_string($itrTypeRaw) && $itrTypeRaw !== '' ? trim($itrTypeRaw) : 'Any';
-
-                $yearMultiplier = 0;
-                if ($request->filled('itr_year_1')) {
-                    $yearMultiplier++;
-                }
-                if ($request->filled('itr_year_2')) {
-                    $yearMultiplier++;
-                }
-                if ($request->filled('itr_year_3')) {
-                    $yearMultiplier++;
-                }
-                if ($yearMultiplier === 0) {
-                    $yearMultiplier = 1;
+        try {
+            $existing = Application::withTrashed()->where('idempotency_key', $key)->first();
+            if ($existing) {
+                if ($existing->trashed()) {
+                    return to_route('services.show', $service->slug)->with('error', 'That application was removed. Start a new application.');
                 }
 
-                $turnoverRaw = $request->input('turnover', $request->input('business_turnover'));
-                $turnover = is_string($turnoverRaw) && $turnoverRaw !== '' ? trim($turnoverRaw) : 'Any';
-
-                $itrBusinessRaw = $request->input('has_business');
-                $itrBusiness = is_string($itrBusinessRaw) && $itrBusinessRaw !== '' ? trim($itrBusinessRaw) : 'Any';
-
-                $itrCapGainsRaw = $request->input('has_capital_gains');
-                $itrCapGains = is_string($itrCapGainsRaw) && $itrCapGainsRaw !== '' ? trim($itrCapGainsRaw) : 'Any';
-
-                $rule = ServicePricingRule::where('service_id', $service->id)
-                    ->where(function ($q) use ($itrType) {
-                        $q->where('itr_type', $itrType)->orWhere('itr_type', strtolower($itrType))
-                            ->orWhereNull('itr_type')->orWhereIn('itr_type', ['Any', 'any']);
-                    })
-                    ->where(function ($q) use ($turnover) {
-                        $q->where('turnover', $turnover)->orWhere('turnover', strtolower($turnover))
-                            ->orWhereNull('turnover')->orWhereIn('turnover', ['Any', 'any']);
-                    })
-                    ->where(function ($q) use ($itrBusiness) {
-                        $q->where('itr_business', $itrBusiness)->orWhere('itr_business', strtolower($itrBusiness))
-                            ->orWhereNull('itr_business')->orWhereIn('itr_business', ['Any', 'any']);
-                    })
-                    ->where(function ($q) use ($itrCapGains) {
-                        $q->where('itr_capital_gains', $itrCapGains)->orWhere('itr_capital_gains', strtolower($itrCapGains))
-                            ->orWhereNull('itr_capital_gains')->orWhereIn('itr_capital_gains', ['Any', 'any']);
-                    })
-                    ->orderByRaw("
-                        (CASE WHEN itr_capital_gains IS NOT NULL AND LOWER(itr_capital_gains) != 'any' THEN 1 ELSE 0 END) +
-                        (CASE WHEN turnover IS NOT NULL AND LOWER(turnover) != 'any' THEN 1 ELSE 0 END) +
-                        (CASE WHEN itr_business IS NOT NULL AND LOWER(itr_business) != 'any' THEN 1 ELSE 0 END) +
-                        (CASE WHEN itr_type IS NOT NULL AND LOWER(itr_type) != 'any' THEN 1 ELSE 0 END) DESC
-                    ")
-                    ->first();
+                return to_route('agent.applications.show', $existing)->with('success', 'This application has already been submitted.');
             }
 
-            // IF A RULE WAS FOUND, OVERWRITE THE DEFAULTS (This is what got broken before)
-            if ($rule) {
-                $finalPrice = $rule->base_price;
-                $commission = $rule->commission_amount;
+            $input = $request->all();
+            $retained = $request->validate(['retained' => 'sometimes|array|max:100', 'retained.*' => 'string|size:32'])['retained'] ?? [];
+            if ($retained) {
+                $saved = app(DraftAttachments::class)->restore($request->user()->id, $slug, $draftId, $retained);
+                $input['documents'] = array_replace($saved, $request->file('documents', []));
+                $request->attributes->set('draft_uploads', $saved);
+            }
+            $copies = app(ClientIdentity::class)->copies($request->user(), $slug, $input);
+            if ($copies) {
+                $input['documents'] = array_replace($input['documents'] ?? [], $copies);
+                $request->attributes->set('draft_uploads', array_replace($request->attributes->get('draft_uploads', []), $copies));
+            }
+            $validated = $validator->validate($slug, $input);
+            if ($request->boolean('skip_history')) {
+                $validated['_skip_history'] = true;
+            }
+            if ($copies) {
+                $validated['_reused_identity'] = array_keys($copies);
             }
 
-            if ($service->slug === 'itr-filing' && isset($yearMultiplier)) {
-                $finalPrice *= $yearMultiplier;
-                $commission *= $yearMultiplier;
-            }
-        } else {
-            $commission = $service->calculateCommission((float) $service->price);
+            return $this->checkout($request, $service, $validated, $applicationDocumentService, $key);
+        } finally {
+            $lock->release();
         }
+    }
 
-        // ==========================================
-        // 🎟️ COUPON MATH LOGIC
-        // ==========================================
-        $couponId = null;
-        $couponBonus = 0;
-
+    private function checkout(Request $request, Service $service, array $validated, ApplicationDocumentService $applicationDocumentService, ?string $key = null): RedirectResponse
+    {
         $couponInput = $request->input('applied_coupon') ?? $request->input('coupon') ?? $request->input('coupon_code') ?? $request->input('code');
-        if (! empty($couponInput)) {
-            $couponCode = strtoupper(trim($couponInput));
-
-            $connectionName = config()->has('database.connections.master_connection') ? 'master_connection' : config('database.default');
-            try {
-                $coupon = DB::connection($connectionName)->table('coupons')->where('code', $couponCode)->where('is_active', true)->first();
-            } catch (\Exception $e) {
-                $coupon = DB::table('coupons')->where('code', $couponCode)->where('is_active', true)->first();
-            }
-
-            if ($coupon) {
-                // 1. Check expiration
-                if ($coupon->expires_at && now()->greaterThan($coupon->expires_at)) {
-                    return back()->with('error', 'This promo code has expired.')->withInput();
-                }
-
-                // 2. Check service locks
-                if ($coupon->service_id && $coupon->service_id != $service->id) {
-                    return back()->with('error', 'This code cannot be used for this service.')->withInput();
-                }
-                if (! empty($coupon->target_services)) {
-                    $allowedServices = json_decode($coupon->target_services, true);
-                    if (is_array($allowedServices) && count($allowedServices) > 0 && ! in_array($service->id, $allowedServices)) {
-                        return back()->with('error', 'This code cannot be used for this service.')->withInput();
-                    }
-                }
-
-                // 3. Atomic usage check + increment (prevents race conditions)
-                $agentId = auth()->id();
-                $couponLimitResult = DB::transaction(function () use ($coupon, $agentId) {
-                    $locked = DB::table('coupons')
-                        ->where('id', $coupon->id)
-                        ->lockForUpdate()
-                        ->first();
-
-                    if ($locked->global_max_uses && $locked->total_used >= $locked->global_max_uses) {
-                        return 'global_limit';
-                    }
-
-                    $usedCount = Application::where('agent_id', $agentId)
-                        ->where('coupon_id', $locked->id)
-                        ->whereNotIn('status', ['DRAFT', 'CANCELLED'])
-                        ->count();
-
-                    if ($locked->max_uses_per_agent && $usedCount >= $locked->max_uses_per_agent) {
-                        return 'agent_limit';
-                    }
-
-                    DB::table('coupons')
-                        ->where('id', $locked->id)
-                        ->increment('total_used');
-
-                    return 'ok';
-                });
-
-                if ($couponLimitResult === 'global_limit') {
-                    return back()->with('error', 'Promo code max usage reached.')->withInput();
-                }
-                if ($couponLimitResult === 'agent_limit') {
-                    return back()->with('error', 'You have already used this promo code.')->withInput();
-                }
-
-                $couponId = $coupon->id;
-                $couponBonus = $coupon->bonus_amount;
-                $commission += $couponBonus;
-            }
+        if (filled($couponInput)) {
+            validator(['applied_coupon' => $couponInput], ['applied_coupon' => 'string|max:255'])->validate();
         }
-        // ==========================================
 
-        // ==========================================
+        $save = fn (?stdClass $coupon): Application => $this->saveApplication($request, $service, $validated, $applicationDocumentService, $key, $coupon);
+
+        try {
+            $application = filled($couponInput)
+                ? app(ServiceCoupon::class)->saveWithCoupon($couponInput, $service, $request->user(), $save)
+                : $save(null);
+        } catch (ValidationException $error) {
+            throw $error;
+        } catch (\Throwable $error) {
+            report($error);
+
+            return back()->with('error', 'Unable to save the application and documents. Check your draft before trying again.');
+        }
+
+        if ($key !== null) {
+            rescue(fn () => app(AgentFormDrafts::class)->forget($request->user()->id, $service->slug, $request->input('draft_id')));
+        }
+
+        // Use your existing Logger
+        if (class_exists('\App\Helpers\ApplicationLogger')) {
+            \App\Helpers\ApplicationLogger::log($application->id, 'application_created');
+        }
+
+        // Create Razorpay order
+        $receiptId = 'APP_'.$application->id.'_'.time();
+        $razorpay = app(RazorpayService::class);
+
+        $orderNotes = array_filter([
+            'application_id' => (string) $application->id,
+            'agent_id' => (string) $application->agent_id,
+            'sub_agent_id' => $application->sub_agent_id ? (string) $application->sub_agent_id : null,
+            'service_name' => (string) $service->name,
+        ], fn ($val) => $val !== null && $val !== '');
+
+        $orderResponse = $razorpay->createOrder(
+            $receiptId,
+            (int) $application->expected_amount_paise,
+            $orderNotes
+        );
+
+        Log::info("Razorpay order creation response for application {$application->id}", $orderResponse);
+
+        if (! $orderResponse['success']) {
+            $application->update(['payment_status' => PaymentStatus::FAILED]);
+
+            return to_route('agent.applications.show', $application)->with('error', 'Your application was saved. Please retry payment here.');
+        }
+
+        $application->update([
+            'payment_reference' => $orderResponse['order_id'],
+        ]);
+
+        PaymentLog::create([
+            'application_id' => $application->id,
+            'transaction_id' => $receiptId,
+            'event' => 'order_created',
+            'status' => $orderResponse['status'] ?? null,
+            'payload' => null,
+            'response' => $orderResponse,
+        ]);
+
+        return back()->with('razorpay_order', [
+            'order_id' => $orderResponse['order_id'],
+            'amount' => $orderResponse['amount'],
+            'currency' => $orderResponse['currency'],
+            'application_id' => $application->id,
+            'key_id' => config('razorpay.key_id'),
+        ]);
+    }
+
+    private function saveApplication(Request $request, Service $service, array $validated, ApplicationDocumentService $applicationDocumentService, ?string $key, ?stdClass $coupon): Application
+    {
+        $slug = $service->slug;
+        $quote = ApplicationPricing::quote($service, $validated);
+        $finalPrice = $quote['price'];
+        $couponBonus = $coupon?->bonus_amount ?? 0;
+        $commission = $quote['commission'] + $couponBonus;
+
         // Sub-Agent vs Direct Agent Pricing Resolution
         // ==========================================
         $currentUser = auth()->user();
@@ -289,7 +215,7 @@ class ApplicationController extends Controller
             $companyMinimumAmount = $amountToPay;
         }
 
-        $agentNotes = $request->input('agent_notes') ?? $request->input('notes') ?? $request->input('message');
+        $agentNotes = $request->input('agent_notes') ?? $request->input('remarks') ?? $request->input('notes') ?? $request->input('message');
         if (! empty($agentNotes) && is_string($agentNotes)) {
             $agentNotes = strip_tags(trim($agentNotes));
             $validated['agent_notes'] = $agentNotes;
@@ -297,7 +223,8 @@ class ApplicationController extends Controller
             $agentNotes = null;
         }
 
-        $application = Application::create([
+        $attributes = [
+            'expected_amount_paise' => (int) round($amountToPay * 100),
             'agent_id' => $agentId,
             'sub_agent_id' => $subAgentId,
             'service_id' => $service->id,
@@ -312,67 +239,29 @@ class ApplicationController extends Controller
             'parent_margin_status' => $parentMargin > 0 ? 'PENDING' : 'NONE',
 
             // ── SAVE COUPON TO DATABASE ──
-            'coupon_id' => $couponId,
+            'coupon_id' => $coupon?->id,
             'coupon_bonus' => $couponBonus,
             // ─────────────────────────────
 
             'status' => ApplicationStatus::DRAFT,
             'payment_status' => PaymentStatus::PENDING,
-        ]);
+            'idempotency_key' => $key,
+        ];
 
-        Log::info("Draft application created with ID: {$application->id}");
+        return DB::transaction(function () use ($attributes, $applicationDocumentService, $request, $slug): Application {
+            $case = Application::create($attributes);
+            try {
+                $applicationDocumentService->handleUploads($case, $request, $slug);
+            } catch (\Throwable $error) {
+                // Database rollback cannot remove private files that have already been copied.
+                foreach ($case->media()->get() as $file) {
+                    rescue(fn () => $file->delete());
+                }
+                throw $error;
+            }
 
-        $applicationDocumentService->handleUploads($application, $request, $service->slug);
-
-        // Use your existing Logger
-        if (class_exists('\App\Helpers\ApplicationLogger')) {
-            \App\Helpers\ApplicationLogger::log($application->id, 'application_created');
-        }
-
-        // Create Razorpay order
-        $receiptId = 'APP_'.$application->id.'_'.time();
-        $razorpay = app(RazorpayService::class);
-
-        $orderNotes = array_filter([
-            'application_id' => (string) $application->id,
-            'agent_id' => (string) $agentId,
-            'sub_agent_id' => $subAgentId ? (string) $subAgentId : null,
-            'service_name' => (string) $service->name,
-        ], fn ($val) => $val !== null && $val !== '');
-
-        $orderResponse = $razorpay->createOrder(
-            $receiptId,
-            (int) round($amountToPay * 100), // Amount in paise
-            $orderNotes
-        );
-
-        Log::info("Razorpay order creation response for application {$application->id}", $orderResponse);
-
-        if (! $orderResponse['success']) {
-            return back()->with('error', 'Payment initialization failed. Please try again.')->withInput();
-        }
-
-        $application->update([
-            'payment_reference' => $orderResponse['order_id'],
-            'expected_amount_paise' => (int) round($amountToPay * 100),
-        ]);
-
-        PaymentLog::create([
-            'application_id' => $application->id,
-            'transaction_id' => $receiptId,
-            'event' => 'order_created',
-            'status' => $orderResponse['status'] ?? null,
-            'payload' => null,
-            'response' => $orderResponse,
-        ]);
-
-        return back()->with('razorpay_order', [
-            'order_id' => $orderResponse['order_id'],
-            'amount' => $orderResponse['amount'],
-            'currency' => $orderResponse['currency'],
-            'application_id' => $application->id,
-            'key_id' => config('razorpay.key_id'),
-        ]);
+            return $case;
+        });
     }
     /*
     |--------------------------------------------------------------------------
@@ -636,6 +525,9 @@ class ApplicationController extends Controller
             abort(403);
         }
 
+        if ($application->status === ApplicationStatus::CANCELLED) {
+            return back()->with('error', 'Payment is unavailable for a cancelled application.');
+        }
         if ($application->payment_status === PaymentStatus::PAID) {
             return back()->with('error', 'Payment already completed.');
         }
@@ -653,10 +545,7 @@ class ApplicationController extends Controller
             return back()->with('success', 'Your earlier payment was successful — no need to pay again.');
         }
 
-        // Re-use stored commission / sub-agent pricing
-        $amountToPay = ($application->sub_agent_id && $application->sub_agent_amount !== null)
-            ? max(0, (float) $application->sub_agent_amount - (float) ($application->sub_agent_commission ?? 0))
-            : max(0, (float) $application->amount - (float) $application->commission_amount);
+        $amountPaise = $this->expectedPaise($application);
         $receiptId = 'APP_'.$application->id.'_RETRY_'.time();
         $retryNotes = array_filter([
             'application_id' => (string) $application->id,
@@ -667,7 +556,7 @@ class ApplicationController extends Controller
 
         $orderResponse = $razorpay->createOrder(
             $receiptId,
-            (int) round($amountToPay * 100),
+            $amountPaise,
             $retryNotes
         );
 
@@ -678,7 +567,7 @@ class ApplicationController extends Controller
         $application->update([
             'payment_reference' => $orderResponse['order_id'],
             'payment_status' => PaymentStatus::PENDING,
-            'expected_amount_paise' => (int) round($amountToPay * 100),
+            'expected_amount_paise' => $amountPaise,
         ]);
 
         PaymentLog::create([

@@ -303,9 +303,14 @@ it('correctly creates application with custom subagent pricing and charges subag
     $this->service->pricingRules()->delete();
 
     $response = $this->actingAs($this->subAgent)->post(route('applications.store', $this->service->slug), [
-        'itr_year_1' => '2026-27',
+        'first_name' => 'Sample', 'last_name' => 'Client', 'father_name' => 'Example',
+        'date_of_birth' => '1990-01-01', 'aadhaar_number' => '123456789012',
+        'email' => 'client@example.test', 'mobile' => '9999999999',
+        'address' => 'Example Road', 'pin_code' => '302017',
+        'primary_bank' => 1, 'applicant_authorization' => '1',
+        'itr_year_1' => '2025-26',
         'type_user' => 'user',
-        'has_salary' => 'no',
+        'has_salary' => 'yes',
         'has_capital_gains' => 'no',
         'income_over_250k' => 'no',
         'has_business' => 'no',
@@ -336,18 +341,19 @@ it('correctly creates application with custom subagent pricing and charges subag
     expect($application->getEffectiveCommission($this->parentAgent))->toEqual(500.00);
 });
 
-it('redirects balance-sheet and project-report services to live generator tools with labeled price and itr_paid=0', function () {
-    Service::firstOrCreate(
-        ['slug' => 'balance-sheet'],
-        ['name' => 'Balance Sheet', 'price' => 1500.00, 'active' => true]
+it('signs the selected external tool with its current catalog price', function (string $slug): void {
+    $service = Service::firstOrCreate(
+        ['slug' => $slug],
+        ['name' => str($slug)->headline()->toString(), 'price' => 1500.00, 'active' => true]
     );
 
-    $response = $this->actingAs($this->parentAgent)->get(route('services.show', 'balance-sheet'));
-    $response->assertRedirect();
-    $targetUrl = $response->getTargetUrl();
-    expect($targetUrl)->toContain('https://easytax.live/balance-sheet-generator')
-        ->and($targetUrl)->toContain('tool=balance-sheet')
-        ->and($targetUrl)->toContain('itr_paid=0')
-        ->and($targetUrl)->toContain('price=1500')
-        ->and($targetUrl)->toContain('sig=');
-});
+    $response = $this->actingAs($this->parentAgent)->get(route('services.show', $slug))->assertRedirect();
+    $target = parse_url($response->getTargetUrl());
+    parse_str($target['query'], $query);
+    expect($target['host'])->toBe('easytax.live')
+        ->and($target['path'])->toBe('/'.$slug.'-generator')
+        ->and($query['tool'])->toBe($slug)
+        ->and($query['itr_paid'])->toBe('0')
+        ->and((float) $query['price'])->toBe((float) $service->price)
+        ->and($query['sig'])->not->toBeEmpty();
+})->with(['balance-sheet', 'project-report']);

@@ -36,6 +36,7 @@
 @stop
 
 @section('content')
+    @include('components.form.case-documents', ['scope'=>'team'])
     <div class="row">
 
         {{-- ── LEFT COLUMN (Data Only - No Pricing/Agent Info) ── --}}
@@ -97,8 +98,15 @@
 
                 @php 
                     $formData = is_string($application->form_data) ? json_decode($application->form_data, true) : ($application->form_data ?? []);
-                    $formData = array_filter($formData, fn($key) => !in_array($key, ['admin_username', 'admin_password', 'moa', 'aoa', 'gst_monthly_filings']), ARRAY_FILTER_USE_KEY);
+                    $formData = array_filter($formData, fn($key) => !str_starts_with($key, '_') && !in_array($key, ['admin_username', 'admin_password', 'moa', 'aoa', 'gst_monthly_filings']), ARRAY_FILTER_USE_KEY);
 
+                    if (isset($formData['filing_summary'])) {
+                        $formData = ['filing_summary' => $formData['filing_summary']] + $formData;
+                        unset($formData['type_user']);
+                    }
+                    if (isset($formData['monthly_bill_count'])) {
+                        unset($formData['turnover']);
+                    }
                     $regularData = [];
                     $repeaterGroups = [];
                     

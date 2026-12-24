@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Services\FormSchema;
 use App\View\Composers\AdminSidebarComposer;
 use App\View\Composers\AgentSidebarComposer;
 use Illuminate\Auth\Notifications\ResetPassword;
@@ -28,6 +29,23 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $builder = app(FormSchema::class);
+        // Keep the diagnostic route available if a published form cannot be decoded.
+        $forms = request()->is('admin/settings/system-health') ? [] : $builder->definitions();
+        foreach ($forms as $slug => $schema) {
+            $schema = $builder->state($slug)['published'] ?? $builder->intake($slug, $schema);
+            if ($slug === 'itr-filing') {
+                foreach ($schema['sections'] as $sectionKey => $section) {
+                    foreach ($section['fields'] as $index => $field) {
+                        if ($field['name'] === 'itr_year_1') {
+                            $schema['sections'][$sectionKey]['fields'][$index] = $builder::years($field);
+                        }
+                    }
+                }
+            }
+            config(["service_forms.$slug" => $schema]);
+        }
+
         // 1. Force HTTPS on Production/UAT
         if (config('app.env') !== 'local') {
             URL::forceScheme('https');

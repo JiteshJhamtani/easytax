@@ -2,6 +2,8 @@
 
 use App\Models\Service;
 use App\Models\User;
+use App\Services\FormSchema;
+use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
     $this->admin = User::factory()->create(['role' => 'ADMIN']);
@@ -150,4 +152,25 @@ test('admin can reactivate a service', function () {
         ->assertRedirect();
 
     expect($service->fresh()->active)->toBeTrue();
+});
+
+it('creates a validated private form without rewriting the server configuration', function (): void {
+    Storage::fake('private');
+    $before = hash_file('sha256', config_path('service_forms.php'));
+    $form = ['sections' => ['contact' => ['label' => 'Contact', 'fields' => [
+        ['name' => 'reference', 'type' => 'text', 'label' => 'Order reference', 'required' => true],
+    ]]], 'documents' => []];
+    $data = ['name' => 'Additional service', 'slug' => 'additional-service', 'price' => 1500, 'commission_type' => 'flat', 'commission_value' => 200];
+    $url = route('admin.services.store');
+    $invalid = $form;
+    $invalid['sections']['contact']['fields'][0]['name'] = 'draft_id';
+    $this->actingAs($this->admin)->post($url, $data + ['form_schema' => json_encode($invalid)])->assertSessionHasErrors('form_schema');
+    $this->assertDatabaseMissing('services', ['slug' => $data['slug']]);
+    $this->post($url, $data + ['form_schema' => json_encode($form)])->assertSessionHasNoErrors();
+    $builder = app(FormSchema::class);
+    expect($builder->definitions()[$data['slug']])->toBe($form)
+        ->and(hash_file('sha256', config_path('service_forms.php')))->toBe($before);
+    config(['service_forms' => $builder->definitions()]);
+    $this->agent->is_active = true;
+    $this->actingAs($this->agent)->get(route('services.show', $data['slug']))->assertOk()->assertSee('Order reference');
 });

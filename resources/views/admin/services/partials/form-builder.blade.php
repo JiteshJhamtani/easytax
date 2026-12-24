@@ -13,6 +13,11 @@
         </button>
     </div>
 
+    <div class="px-3">
+        <label for="form-banner">Banner image link (HTTPS)</label>
+        <input type="url" id="form-banner" class="form-control" value="{{ $formConfig['banner_url'] ?? '' }}">
+        <label><input type="checkbox" id="hide-banner" @checked($formConfig['hide_banner'] ?? false)> Hide default campaign</label>
+    </div>
     <div class="card-body pt-2" id="formBuilderContainer">
         {{-- Sections will be rendered here by JS --}}
     </div>
@@ -35,6 +40,9 @@
 </div>
 
 @push('js')
+<script src="{{ asset('assets/js/intake-hindi.js') }}?v={{ filemtime(public_path('assets/js/intake-hindi.js')) }}"></script>
+<script src="{{ asset('assets/js/form-conditions.js') }}?v={{ filemtime(public_path('assets/js/form-conditions.js')) }}"></script>
+<script src="{{ asset('assets/js/form-builder-controls.js') }}?v={{ filemtime(public_path('assets/js/form-builder-controls.js')) }}"></script>
 <script>
     const FIELD_TYPES = ['text', 'email', 'number', 'date', 'password', 'textarea', 'select'];
 
@@ -50,13 +58,78 @@
         if (!formSchema.documents) formSchema.documents = [];
     @endif
 
+    const existingSections = new Set(Object.keys(formSchema.sections));
     let sectionCounter = Object.keys(formSchema.sections).length;
     let documentCounter = formSchema.documents ? formSchema.documents.length : 0;
 
     // ─── Render All ───
+    function advancedButtons() {
+        document.querySelectorAll('.field-row,.doc-row').forEach(row=>{
+            const doc = row.classList.contains('doc-row');
+            const item = doc ? formSchema.documents[row.dataset.index] : formSchema.sections[row.dataset.section].fields[row.dataset.index];
+            const details = document.createElement('details');
+            details.className = 'col-12 mt-1';
+            details.innerHTML = '<summary>Conditions, language and order</summary>';
+            addBuilderConditions(details, item, formSchema.sections);
+            const settings = {label_hi:'Hindi label',help:'Help',help_hi:'Hindi help'};
+            if(item.name==='itr_year_1') Object.assign(settings,{automatic_years:'Automatic years (1 for yes, 0 for manual)',disabled_years:'Paused FY keys (comma separated)'});
+            if(doc) Object.assign(settings,{max_files:'File count limit',max_mb:'MB per file (1–5)',template_url:'Template link (HTTPS)'});
+            for (const [key,title] of Object.entries(settings)) {
+                const label=document.createElement('label');
+                label.className='col-md-4 small';
+                label.textContent=title;
+                const input=document.createElement('input');
+                input.className='form-control form-control-sm';
+                input.dataset.setting=key;
+                input.value=key==='automatic_years' ? Number(Boolean(item[key])) : item[key] ?? '';
+                if (key==='max_mb' || key==='max_files') {
+                    input.type='number';
+                    input.min=1;
+                    input.max=key==='max_mb'?5:12;
+                    input.value ||= key==='max_mb'?5:1;
+                }
+                label.append(input);
+                details.append(label);
+            }
+            for (const direction of [-1,1]) {
+                const button=document.createElement('button');
+                button.className='btn btn-sm btn-light';
+                button.type='button';
+                button.textContent=direction<0?'Move up':'Move down';
+                button.onclick=()=>{
+                    collectCurrentState();
+                    const items=doc?formSchema.documents:formSchema.sections[sectionKeyFor(row)].fields;
+                    const index=Number(row.dataset.index);
+                    if(items[index+direction]) {
+                        items.splice(index+direction,0,items.splice(index,1)[0]);
+                        renderAll();
+                    }
+                };
+                details.append(button);
+            }
+            row.querySelector('.row').append(details);
+        });
+    }
+    function settings(row) {
+        const data=readBuilderConditions(row);
+        for (const input of row.querySelectorAll('[data-setting]')) {
+            const key=input.dataset.setting, value=input.value.trim();
+            data[key]=value || null;
+            if(key==='automatic_years') data[key]=value==='1';
+            if(key==='when_values'||key==='disabled_years') data[key]=value.split(',').map(v=>v.trim()).filter(Boolean);
+            if(key==='max_files' || key==='max_mb') data[key]=Number(value || input.max);
+        }
+        return data;
+    }
+    document.getElementById('preview-schema')?.addEventListener('click',()=>{
+        collectCurrentState();
+        previewServiceForm(document.getElementById('schema-preview'), formSchema);
+    });
     function renderAll() {
         renderSections();
         renderDocuments();
+        advancedButtons();
+        addRepeatControls(collectCurrentState,renderAll);
         updateHiddenInput();
     }
 
@@ -74,7 +147,7 @@
 
         sectionKeys.forEach((key, index) => {
             const section = formSchema.sections[key];
-            container.innerHTML += buildSectionHtml(key, section, index);
+            container.innerHTML += buildSectionHtml(escapeHtml(key), section, index);
         });
     }
 
@@ -98,7 +171,7 @@
                                data-section-key="${key}"
                                style="max-width: 350px;">
                         <input type="text" class="form-control form-control-sm custom-input ml-2 section-key-input text-muted"
-                               value="${escapeHtml(key)}"
+                               value="${key}"
                                placeholder="section_key"
                                data-section-key="${key}"
                                style="max-width: 200px; font-family: monospace; font-size: 0.85rem;">
@@ -113,6 +186,11 @@
                     </div>
                 </div>
 
+                <div class="mb-2 d-flex flex-wrap">
+                    <input class="form-control form-control-sm section-hi" style="max-width:300px" placeholder="Hindi section title" value="${escapeHtml(section.label_hi)}">
+                    <button type="button" class="btn btn-sm btn-light move-section" data-offset="-1">Move section up</button>
+                    <button type="button" class="btn btn-sm btn-light move-section" data-offset="1">Move section down</button>
+                </div>
                 <div class="fields-container" data-section-key="${key}">
                     ${fieldsHtml || '<p class="text-muted small mb-0 ml-4">No fields in this section.</p>'}
                 </div>
@@ -222,15 +300,35 @@
 
     // ─── Event Handlers ───
     document.getElementById('addSectionBtn').addEventListener('click', function() {
-        sectionCounter++;
-        let key = 'section_' + sectionCounter;
+        collectCurrentState();
+        let key;
+        do { key = 'section_' + ++sectionCounter; } while (formSchema.sections[key]);
         formSchema.sections[key] = { label: 'New Section', fields: [] };
         renderAll();
     });
 
     document.getElementById('addDocumentBtn').addEventListener('click', function() {
-        if (!formSchema.documents) formSchema.documents = [];
+        collectCurrentState();
         formSchema.documents.push({ name: '', label: '', required: false, mimes: ['pdf', 'jpg', 'png'] });
+        renderAll();
+    });
+
+    function sectionKeyFor(target) {
+        const block = target.closest('.section-block');
+        return block.querySelector('.section-key-input').value.trim() || block.dataset.sectionKey;
+    }
+
+    document.getElementById('formBuilderContainer').addEventListener('click', event => {
+        const button = event.target.closest('.move-section');
+        if (!button) return;
+        const key = sectionKeyFor(button);
+        collectCurrentState();
+        const sections = Object.entries(formSchema.sections);
+        const index = sections.findIndex(entry => entry[0] === key);
+        const destination = index + Number(button.dataset.offset);
+        if (!sections[destination]) return;
+        sections.splice(destination,0,sections.splice(index,1)[0]);
+        formSchema.sections = Object.fromEntries(sections);
         renderAll();
     });
 
@@ -238,7 +336,7 @@
     document.addEventListener('click', function(e) {
         // Add field
         if (e.target.closest('.add-field-btn')) {
-            let sectionKey = e.target.closest('.add-field-btn').dataset.sectionKey;
+            let sectionKey = sectionKeyFor(e.target);
             collectCurrentState();
             formSchema.sections[sectionKey].fields.push({
                 name: '', label: '', type: 'text', required: false, validation: '', options: {}
@@ -249,7 +347,7 @@
         // Remove field
         if (e.target.closest('.remove-field-btn')) {
             let btn = e.target.closest('.remove-field-btn');
-            let sectionKey = btn.dataset.section;
+            let sectionKey = sectionKeyFor(btn);
             let index = parseInt(btn.dataset.index);
             collectCurrentState();
             formSchema.sections[sectionKey].fields.splice(index, 1);
@@ -258,7 +356,7 @@
 
         // Remove section
         if (e.target.closest('.remove-section-btn')) {
-            let sectionKey = e.target.closest('.remove-section-btn').dataset.sectionKey;
+            let sectionKey = sectionKeyFor(e.target);
             collectCurrentState();
             delete formSchema.sections[sectionKey];
             renderAll();
@@ -284,7 +382,7 @@
 
     // ─── Collect State ───
     function collectCurrentState() {
-        // Collect sections
+        const sections = Object.create(null);
         document.querySelectorAll('.section-block').forEach(block => {
             let oldKey = block.dataset.sectionKey;
             let newKey = block.querySelector('.section-key-input').value.trim() || oldKey;
@@ -293,6 +391,8 @@
             let fields = [];
             block.querySelectorAll('.field-row').forEach(row => {
                 let field = {
+                    ...formSchema.sections[oldKey]?.fields?.[Number(row.dataset.index)],
+                    ...settings(row),
                     name: row.querySelector('.field-name').value.trim(),
                     label: row.querySelector('.field-label').value.trim(),
                     type: row.querySelector('.field-type').value,
@@ -301,23 +401,25 @@
                 };
 
                 if (field.type === 'select') {
-                    field.options = parseOptions(row.querySelector('.field-options').value);
+                    const options = row.querySelector('.field-options');
+                    if (options.value !== options.defaultValue || !field.options) field.options = parseOptions(options.value);
+                } else {
+                    delete field.options;
                 }
 
                 fields.push(field);
             });
 
-            // If key changed, remove old and add new
-            if (newKey !== oldKey) {
-                delete formSchema.sections[oldKey];
-            }
-            formSchema.sections[newKey] = { label: label, fields: fields };
+            sections[newKey] = {...formSchema.sections[oldKey],label,fields,label_hi:block.querySelector('.section-hi').value.trim()};
+            block.dataset.sectionKey = newKey;
         });
+        formSchema.sections = sections;
 
         // Collect documents
         formSchema.documents = [];
         document.querySelectorAll('.doc-row').forEach(row => {
             formSchema.documents.push({
+                ...settings(row),
                 name: row.querySelector('.doc-name').value.trim(),
                 label: row.querySelector('.doc-label').value.trim(),
                 required: row.querySelector('.doc-required').checked,
@@ -348,7 +450,9 @@
     function updateHiddenInput() {
         // Only include label in schema (not the internal 'label' key config uses)
         let schema = {
-            label: '', // Will be set from service name
+            ...formSchema,
+            banner_url:document.getElementById('form-banner').value.trim(),
+            hide_banner:document.getElementById('hide-banner').checked,
             sections: formSchema.sections,
             documents: formSchema.documents || []
         };
@@ -360,12 +464,12 @@
         if (!str) return '';
         let div = document.createElement('div');
         div.appendChild(document.createTextNode(str));
-        return div.innerHTML;
+        return div.innerHTML.replaceAll('"', '&quot;');
     }
 
     // Collect state before form submission
     document.addEventListener('submit', function(e) {
-        if (e.target.tagName === 'FORM') {
+        if (e.target.contains(document.getElementById('formSchemaInput'))) {
             collectCurrentState();
         }
     });

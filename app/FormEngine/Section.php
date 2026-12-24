@@ -6,11 +6,14 @@ class Section
 {
     public string $label;
 
+    public ?string $labelHi;
+
     public array $fields = [];
 
     public function __construct(array $config)
     {
         $this->label = $config['label'];
+        $this->labelHi = $config['label_hi'] ?? null;
 
         foreach ($config['fields'] as $fieldConfig) {
             $this->fields[] = new Field($fieldConfig);

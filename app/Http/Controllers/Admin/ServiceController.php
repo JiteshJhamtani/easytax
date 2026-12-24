@@ -6,7 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreServiceRequest;
 use App\Http\Requests\Admin\UpdateServiceRequest;
 use App\Models\Service;
+use App\Services\FormSchema;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
 
 class ServiceController extends Controller
@@ -86,23 +90,30 @@ class ServiceController extends Controller
         return view('admin.services.create');
     }
 
-    public function store(StoreServiceRequest $request)
+    public function store(StoreServiceRequest $request): RedirectResponse
     {
         $data = $request->validated();
 
         // Safely catch the new dynamic field bypassing strict validation
         $data['primary_data_field'] = $request->input('primary_data_field');
         $data['whatsapp_number_field'] = $request->input('whatsapp_number_field'); // <-- ADD THIS LINE
-        $data['sort_order'] = $request->input('sort_order', 0); // <-- ADD THIS LINE
+        $data['sort_order'] = $request->input('sort_order', 0);
+        $data['applicant_email_field'] = $request->input('applicant_email_field');
 
-        $formSchema = $this->parseFormSchema($data);
+        $formSchema = json_decode($data['form_schema'] ?? '[]', true);
         unset($data['form_schema']);
-
-        $service = Service::create($data);
-
-        if ($formSchema) {
-            $this->writeFormConfig($service->slug, $formSchema);
+        if (! is_array($formSchema)) {
+            throw ValidationException::withMessages(['form_schema' => 'Invalid form definition.']);
         }
+
+        $service = DB::transaction(function () use ($data, $formSchema): Service {
+            $service = Service::create($data);
+            if (! empty($formSchema['sections']) || ! empty($formSchema['documents'])) {
+                app(FormSchema::class)->create($service->slug, $formSchema);
+            }
+
+            return $service;
+        });
 
         return redirect()
             ->route('admin.services.show', $service)
@@ -141,15 +152,35 @@ class ServiceController extends Controller
     {
         $formConfig = config("service_forms.{$service->slug}");
 
-        return view('admin.services.edit', compact('service', 'formConfig'));
+        $state = app(FormSchema::class)->state($service->slug);
+        $formConfig = $state['draft'] ?? $formConfig;
+
+        return view('admin.services.edit', compact('service', 'formConfig', 'state'));
+    }
+
+    public function saveForm(Request $request, Service $service, FormSchema $builder): RedirectResponse
+    {
+        $data = $request->validate([
+            'operation' => 'required|in:publish,draft,restore',
+            'form_schema' => 'required|json',
+            'revision' => 'required|string',
+            'version' => 'nullable|string',
+        ]);
+        $schema = $data['operation'] === 'restore' ? ['version' => $data['version'] ?? ''] : json_decode($data['form_schema'], true);
+        abort_unless(is_array($schema) && is_array(config("service_forms.{$service->slug}")), 422);
+        $builder->save($service->slug, $data['operation'], $schema, $data['revision']);
+
+        return back()->with('success', $data['operation'] === 'draft' ? 'Form draft saved.' : 'Form published.');
     }
 
     public function update(UpdateServiceRequest $request, Service $service)
     {
         $data = $request->validated();
 
-        // 🚨 THE FIX: Forcefully grab the JSON data directly from the raw request
-        $data['form_schema'] = $request->input('form_schema');
+        unset($data['form_schema']);
+        if (config("service_forms.{$service->slug}") && $service->slug !== $data['slug']) {
+            throw ValidationException::withMessages(['slug' => 'Keep the existing service key to preserve form bindings.']);
+        }
 
         // Safely catch the new dynamic fields
         $data['primary_data_field'] = $request->input('primary_data_field');
@@ -157,19 +188,7 @@ class ServiceController extends Controller
         $data['applicant_email_field'] = $request->input('applicant_email_field');
         $data['sort_order'] = $request->input('sort_order', 0);
 
-        $formSchema = $this->parseFormSchema($data);
-        unset($data['form_schema']);
-
-        $oldSlug = $service->slug;
-
         $service->update($data);
-
-        if ($formSchema) {
-            if ($oldSlug !== $service->slug) {
-                $this->removeFormConfig($oldSlug);
-            }
-            $this->writeFormConfig($service->slug, $formSchema);
-        }
 
         // ==========================================
         // SAVE ENTERPRISE PRICING MATRIX
@@ -219,97 +238,5 @@ class ServiceController extends Controller
         $service->save();
 
         return back()->with('success', 'Service status updated.');
-    }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Config File Helpers
-    |--------------------------------------------------------------------------
-    */
-
-    /**
-     * Parse the form_schema JSON string from the request.
-     */
-    private function parseFormSchema(array $data): ?array
-    {
-        if (empty($data['form_schema'])) {
-            return null;
-        }
-
-        $schema = json_decode($data['form_schema'], true);
-
-        if (json_last_error() !== JSON_ERROR_NONE) {
-            return null;
-        }
-
-        return $schema;
-    }
-
-    /**
-     * Write or update a service's form config in service_forms.php.
-     */
-    private function writeFormConfig(string $slug, array $schema): void
-    {
-        $configPath = config_path('service_forms.php');
-
-        $config = file_exists($configPath)
-            ? include $configPath
-            : [];
-
-        $config[$slug] = $schema;
-
-        $content = "<?php\n\nreturn ".$this->arrayToPhp($config).";\n";
-
-        file_put_contents($configPath, $content);
-    }
-
-    /**
-     * Remove a service's form config entry.
-     */
-    private function removeFormConfig(string $slug): void
-    {
-        $configPath = config_path('service_forms.php');
-
-        if (! file_exists($configPath)) {
-            return;
-        }
-
-        $config = include $configPath;
-
-        unset($config[$slug]);
-
-        $content = "<?php\n\nreturn ".$this->arrayToPhp($config).";\n";
-
-        file_put_contents($configPath, $content);
-    }
-
-    /**
-     * Convert a PHP array to a formatted PHP string representation.
-     */
-    private function arrayToPhp(array $array, int $indent = 1): string
-    {
-        $pad = str_repeat('    ', $indent);
-        $closePad = str_repeat('    ', $indent - 1);
-        $lines = [];
-
-        $isSequential = array_is_list($array);
-
-        foreach ($array as $key => $value) {
-            $keyStr = $isSequential ? '' : "'".addslashes((string) $key)."' => ";
-
-            if (is_array($value)) {
-                $lines[] = $pad.$keyStr.$this->arrayToPhp($value, $indent + 1).',';
-            } elseif (is_bool($value)) {
-                $lines[] = $pad.$keyStr.($value ? 'true' : 'false').',';
-            } elseif (is_null($value)) {
-                $lines[] = $pad.$keyStr.'null,';
-            } elseif (is_numeric($value) && ! is_string($value)) {
-                $lines[] = $pad.$keyStr.$value.',';
-            } else {
-                $lines[] = $pad.$keyStr."'".addslashes((string) $value)."',";
-            }
-        }
-
-        return "[\n".implode("\n", $lines)."\n".$closePad.']';
     }
 }

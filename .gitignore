@@ -35,7 +35,8 @@ Thumbs.db
 *.zip
 *.py
 resources/views/welcome.blade.php
-/storage/framework/
+/storage/framework/*
+!/storage/framework/views/
 restore_correct_db.php
 restore_db.php
 

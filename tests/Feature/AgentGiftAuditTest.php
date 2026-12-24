@@ -24,6 +24,7 @@ beforeEach(function () {
 
     $this->agent = User::factory()->create([
         'name' => 'Audit Agent One',
+        'agent_code' => 'AGT-'.fake()->numerify('######'),
         'role' => 'AGENT',
         'is_active' => true,
         'parent_id' => null,

@@ -11,7 +11,10 @@ use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
     Storage::fake('private');
-    config(['services.easytax.external_secret' => 'test_intake_secret_key_12345']);
+    config([
+        'services.easytax.external_secret' => 'test_intake_secret_key_12345',
+        'services.easytax.drupal_webhook_url' => 'https://drupal.example.test/webhook',
+    ]);
     $this->service = Service::firstOrCreate(
         ['slug' => 'gst-registration'],
         ['name' => 'GST Registration', 'price' => 999, 'active' => true]
@@ -398,4 +401,10 @@ it('allows downloading bridge document with valid hmac signature and rejects inv
     $expiredSig = hash_hmac('sha256', "media_id={$media->id}&app_id={$app->id}&expires={$pastExpires}", $secret);
     $expiredRes = $this->get("/api/v1/bridge/document/{$media->id}?app_id={$app->id}&expires={$pastExpires}&sig={$expiredSig}");
     $expiredRes->assertStatus(403);
+
+    $media->setCustomProperty('correction', 'Please upload a complete statement')->save();
+    $this->get("/api/v1/bridge/document/{$media->id}?app_id={$app->id}&expires={$expires}&sig={$validSig}")->assertForbidden();
+    $media->forgetCustomProperty('correction');
+    $media->setCustomProperty('superseded_by', 123)->save();
+    $this->get("/api/v1/bridge/document/{$media->id}?app_id={$app->id}&expires={$expires}&sig={$validSig}")->assertForbidden();
 });

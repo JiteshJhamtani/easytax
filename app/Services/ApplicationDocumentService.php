@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Application;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class ApplicationDocumentService
 {
@@ -21,14 +22,7 @@ class ApplicationDocumentService
 
         foreach ($schema as $document) {
             $fieldName = $document['name'];
-            $file = null;
-
-            // SMART DETECTOR: Check both common HTML form submission formats
-            if ($request->hasFile("documents.$fieldName")) {
-                $file = $request->file("documents.$fieldName");
-            } elseif ($request->hasFile($fieldName)) {
-                $file = $request->file($fieldName);
-            }
+            $file = $request->file("documents.$fieldName") ?? $request->attributes->get('draft_uploads', [])[$fieldName] ?? null;
 
             if ($file) {
                 // Handle case where a single field might allow multiple files
@@ -37,6 +31,8 @@ class ApplicationDocumentService
                 foreach ($filesToUpload as $f) {
                     $application
                         ->addMedia($f)
+                        ->preservingOriginal()
+                        ->usingFileName((string) Str::uuid().'.'.strtolower($f->getClientOriginalExtension()))
                         ->withCustomProperties([
                             'field_name' => $fieldName,
                             'label' => $document['label'],

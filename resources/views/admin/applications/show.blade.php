@@ -37,6 +37,7 @@
 @stop
 
 @section('content')
+    @include('components.form.case-documents', ['scope'=>'admin'])
     @if(session('success'))
         <div class="alert alert-success alert-dismissible fade show font-weight-bold shadow-sm mb-4" role="alert" style="border-radius: 8px;">
             <i class="fas fa-check-circle mr-2"></i> {{ session('success') }}
@@ -231,9 +232,16 @@
                     $formData = is_string($application->form_data) ? json_decode($application->form_data, true) : ($application->form_data ?? []);
                     
                     // 2. Hide backend credentials & internal tracker state from the loop
-                    $formData = array_filter($formData, fn($key) => !in_array($key, ['admin_username', 'admin_password', 'moa', 'aoa', 'gst_monthly_filings']), ARRAY_FILTER_USE_KEY);
+                    $formData = array_filter($formData, fn($key) => !str_starts_with($key, '_') && !in_array($key, ['admin_username', 'admin_password', 'moa', 'aoa', 'gst_monthly_filings']), ARRAY_FILTER_USE_KEY);
 
                     // 3. SMART REPEATER ENGINE
+                    if (isset($formData['filing_summary'])) {
+                        $formData = ['filing_summary' => $formData['filing_summary']] + $formData;
+                        unset($formData['type_user']);
+                    }
+                    if (isset($formData['monthly_bill_count'])) {
+                        unset($formData['turnover']);
+                    }
                     $regularData = [];
                     $repeaterGroups = [];
                     
@@ -438,12 +446,12 @@
                             <i class="fas fa-calendar-check text-success mr-2"></i> 12-Month GST Filing Compliance Tracker
                         </h3>
                         <p class="text-muted small mb-0 mt-1">
-                            Track and update monthly return filings (GSTR-1 & GSTR-3B) for this annual package.
+                            Track and update return filings (GSTR-1 & GSTR-3B) for this annual package.
                         </p>
                     </div>
                     <div class="mt-2 mt-md-0 d-flex align-items-center gap-2">
                         <span class="badge badge-success px-3 py-2 font-weight-bold" style="font-size: 0.85rem;">
-                            {{ $application->gst_annual_completed_months_count }} / 12 Months Done
+                            {{ $application->gst_annual_completed_months_count }} / {{ count($application->gst_monthly_filings) }} Filings Done
                         </span>
                         @if($application->isGstAnnualExpired())
                             <span class="badge badge-danger px-3 py-2 font-weight-bold" style="font-size: 0.85rem;" title="Your annual-gst has ended please renew it">
@@ -473,7 +481,7 @@
 
                     {{-- Progress Bar --}}
                     @php
-                        $progressPercent = min(100, round(($application->gst_annual_completed_months_count / 12) * 100));
+                        $progressPercent = min(100, round(($application->gst_annual_completed_months_count / count($application->gst_monthly_filings)) * 100));
                     @endphp
                     <div class="mb-4">
                         <div class="d-flex justify-content-between text-xs font-weight-bold text-muted text-uppercase mb-1">
@@ -491,7 +499,7 @@
                             <thead class="bg-light text-muted text-uppercase text-xs">
                                 <tr>
                                     <th style="width: 50px;">#</th>
-                                    <th>Filing Month</th>
+                                    <th>Filing Period</th>
                                     <th>Status</th>
                                     <th>Filing Date</th>
                                     <th>ARN / Ack No.</th>

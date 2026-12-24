@@ -157,7 +157,7 @@ class ApplicationController extends Controller
                     } elseif ($a->isGstAnnualExpiringSoon()) {
                         $name .= ' <span class="badge badge-warning text-dark ml-1" title="Expires within 30 days"><i class="fas fa-clock mr-1"></i> Expiring Soon</span>';
                     }
-                    $name .= ' <span class="badge badge-light border text-xs ml-1 font-weight-bold" title="Completed Months">'.$a->gst_annual_completed_months_count.'/12 Done</span>';
+                    $name .= ' <span class="badge badge-light border text-xs ml-1 font-weight-bold" title="Completed filings">'.$a->gst_annual_completed_months_count.'/'.count($a->gst_monthly_filings).' Done</span>';
                 }
 
                 return $name;
@@ -562,6 +562,7 @@ class ApplicationController extends Controller
         abort_if(! $this->canAgentAccessApplication($application), 403);
 
         $application->load(['service', 'media']);
+        $application->setRelation('media', $application->media->reject(fn (Media $file): bool => filled($file->getCustomProperty('superseded_by'))));
 
         return view('agent.applications.show', compact('application'));
     }
@@ -654,6 +655,7 @@ class ApplicationController extends Controller
     public function viewDocument($mediaId)
     {
         $media = Media::findOrFail($mediaId);
+        abort_if($media->getCustomProperty('superseded_by'), 403);
 
         if (strtoupper(auth()->user()->role) !== 'AGENT' || ! $this->canAgentAccessApplication($media->model)) {
             abort(403, 'Unauthorized access to this document.');
@@ -676,6 +678,7 @@ class ApplicationController extends Controller
     public function downloadDocument($mediaId)
     {
         $media = Media::findOrFail($mediaId);
+        abort_if($media->getCustomProperty('superseded_by'), 403);
 
         if (strtoupper(auth()->user()->role) !== 'AGENT' || ! $this->canAgentAccessApplication($media->model)) {
             abort(403, 'Unauthorized access to this document.');
@@ -840,9 +843,10 @@ class ApplicationController extends Controller
             'email' => $formData['email'] ?? '',
         ];
 
-        return redirect()->route('front.services.show', [
-            'service' => 'gst-annual-package',
-            ...array_filter($params),
-        ])->with('info', 'Renewing GST Annual Package for '.($formData['firm_name'] ?? 'Client').'. Client details have been pre-filled.');
+        $params['frequency_of_return'] = $formData['frequency_of_return'] ?? 'monthly';
+
+        return redirect()->route('services.show', ['slug' => 'gst-annual-package'])
+            ->withInput($params)
+            ->with('info', 'Renewing GST Annual Package for '.($formData['firm_name'] ?? 'Client').'. Client details have been pre-filled.');
     }
 }

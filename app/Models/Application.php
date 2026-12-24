@@ -329,15 +329,26 @@ class Application extends Model implements HasMedia
         $startDate = $this->submitted_at ?? $this->started_at ?? $this->created_at ?? now();
         $startCarbon = Carbon::parse($startDate)->startOfMonth();
 
-        $filings = [];
-        for ($i = 0; $i < 12; $i++) {
-            $monthDate = $startCarbon->copy()->addMonths($i);
-            $monthKey = $monthDate->format('Y-m');
-            $monthLabel = $monthDate->format('F Y');
+        $quarterly = ($formData['frequency_of_return'] ?? '') === 'quarterly';
+        if ($quarterly) {
+            $startCarbon->startOfQuarter();
+            $quarter = $formData['starting_quarter'] ?? '';
+            if (preg_match('/^q([1-4])$/', $quarter, $matches)
+                && preg_match('/^(\d{4})-\d{2,4}$/', $formData['financial_year'] ?? '', $year)) {
+                $startCarbon = Carbon::create((int) $year[1], 4, 1)->addQuarters((int) $matches[1] - 1);
+            }
+        }
 
+        $filings = [];
+        $monthsPerFiling = $quarterly ? 3 : 1;
+        for ($i = 0; $i < 12; $i += $monthsPerFiling) {
+            $periodStart = $startCarbon->copy()->addMonths($i);
+            $periodEnd = $periodStart->copy()->addMonths($monthsPerFiling - 1);
             $filings[] = [
-                'month_key' => $monthKey,
-                'month_label' => $monthLabel,
+                'month_key' => $periodEnd->format('Y-m'),
+                'month_label' => $quarterly
+                    ? $periodStart->format('M Y').' – '.$periodEnd->format('M Y')
+                    : $periodStart->format('F Y'),
                 'status' => 'PENDING',
                 'filed_at' => null,
                 'arn' => null,
@@ -362,7 +373,7 @@ class Application extends Model implements HasMedia
         $formData = is_string($this->form_data) ? json_decode($this->form_data, true) : ($this->form_data ?? []);
         $savedFilings = $formData['gst_monthly_filings'] ?? null;
 
-        if (is_array($savedFilings) && ! empty($savedFilings) && ! empty($savedFilings[0]['month_key'])) {
+        if (! isset($formData['monthly_bill_count']) && ! empty($savedFilings[0]['month_key'])) {
             try {
                 return Carbon::createFromFormat('Y-m', $savedFilings[0]['month_key'])->startOfMonth()->addYear();
             } catch (\Exception $e) {
@@ -403,7 +414,7 @@ class Application extends Model implements HasMedia
     }
 
     /**
-     * Get count of completed / filed months out of 12.
+     * Count filed periods on the annual package.
      */
     public function getGstAnnualCompletedMonthsCountAttribute(): int
     {

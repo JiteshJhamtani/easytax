@@ -330,7 +330,7 @@ class ApplicationController extends Controller
                     } elseif ($a->isGstAnnualExpiringSoon()) {
                         $name .= ' <span class="badge badge-warning text-dark ml-1" title="Expires within 30 days"><i class="fas fa-clock mr-1"></i> Expiring Soon</span>';
                     }
-                    $name .= ' <span class="badge badge-light border text-xs ml-1 font-weight-bold" title="Completed Months">'.$a->gst_annual_completed_months_count.'/12 Done</span>';
+                    $name .= ' <span class="badge badge-light border text-xs ml-1 font-weight-bold" title="Completed filings">'.$a->gst_annual_completed_months_count.'/'.count($a->gst_monthly_filings).' Done</span>';
                 }
 
                 return $name;
@@ -1116,7 +1116,7 @@ class ApplicationController extends Controller
             if ($filing['month_key'] === $validated['month_key']) {
                 $found = true;
                 $filing['status'] = $validated['status'];
-                $filing['filed_at'] = $validated['filed_at'] ?: ($validated['status'] === 'FILED' ? now()->format('Y-m-d') : null);
+                $filing['filed_at'] = ($validated['filed_at'] ?? null) ?: ($validated['status'] === 'FILED' ? now()->format('Y-m-d') : null);
                 $filing['arn'] = $validated['arn'] ?? null;
                 $filing['notes'] = $validated['notes'] ?? null;
 
@@ -1132,36 +1132,13 @@ class ApplicationController extends Controller
         }
 
         if (! $found) {
-            $monthLabel = null;
-            try {
-                $monthLabel = Carbon::createFromFormat('Y-m', $validated['month_key'])->format('F Y');
-            } catch (\Exception $e) {
-                $monthLabel = $validated['month_key'];
-            }
-            $newFiling = [
-                'month_key' => $validated['month_key'],
-                'month_label' => $monthLabel,
-                'status' => $validated['status'],
-                'filed_at' => $validated['filed_at'] ?: ($validated['status'] === 'FILED' ? now()->format('Y-m-d') : null),
-                'arn' => $validated['arn'] ?? null,
-                'notes' => $validated['notes'] ?? null,
-                'media_id' => null,
-                'media_url' => null,
-            ];
-            if ($request->hasFile('receipt')) {
-                $media = $application->addMediaFromRequest('receipt')
-                    ->usingFileName('gst_'.$validated['month_key'].'_receipt_'.$application->id.'.'.$request->file('receipt')->getClientOriginalExtension())
-                    ->toMediaCollection('gst_monthly_receipts', 'private');
-                $newFiling['media_id'] = $media->id;
-                $newFiling['media_url'] = $media->getUrl();
-            }
-            $updatedFilings[] = $newFiling;
+            return back()->withErrors(['month_key' => 'Choose a filing period in this package.']);
         }
 
         $formData['gst_monthly_filings'] = $updatedFilings;
         $application->form_data = $formData;
         $application->save();
 
-        return redirect()->back()->with('success', 'Monthly filing status for '.$validated['month_key'].' updated successfully.');
+        return redirect()->back()->with('success', 'Filing status for '.$validated['month_key'].' updated successfully.');
     }
 }

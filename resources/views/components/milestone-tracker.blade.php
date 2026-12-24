@@ -21,68 +21,36 @@
     .gm-dot-anchor { position: absolute; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; cursor: pointer; z-index: 20; }
     .gm-dot-anchor:hover { z-index: 50; } /* Elevate hovered dot above others */
 
-    .gm-dot-icon { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--gm-track); border: 2px solid var(--gm-accent); transition: transform 0.2s; position: relative; z-index: 2; }
+    .gm-dot-icon { width: 42px; height: 42px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--gm-track); border: 2px solid var(--gm-accent); transition: transform 0.2s; position: relative; z-index: 2; }
+    .gm-card--session .gm-dot-icon { background: white; border: 2px solid #dfece7; }
+    .gm-card--session .gm-dot-icon--unlocked-s { border-color: #1e9c5d; }
+    .gm-dot-icon img { width: 34px; height: 34px; object-fit: cover; border-radius: 50%; }
     .gm-dot-anchor:hover .gm-dot-icon { transform: scale(1.15); }
     .gm-dot-icon--unlocked-m, .gm-dot-icon--unlocked-q, .gm-dot-icon--unlocked-y { background: var(--gm-accent); border-color: #fff; box-shadow: 0 0 0 4px var(--gm-track); }
 
-    .gm-dot-label { position: absolute; top: 45px; text-align: center; width: 80px; pointer-events: none; }
+    .gm-dot-label { position: absolute; top: 48px; text-align: center; width: 80px; pointer-events: none; }
     .gm-dot-label__count { font-size: 0.75rem; font-weight: 800; display: block; color: var(--gm-accent); }
 
-    /* ── THE PURE CSS TOOLTIP ENGINE ── */
-    .gm-tooltip { 
-        position: absolute; 
-        bottom: 100%; 
-        left: 50%;
-        transform: translateX(-50%) translateY(10px);
-        margin-bottom: 18px; /* space for the arrow */
-        background: #ffffff; 
-        color: #111827; 
-        border: 1px solid #e8ecf0; 
-        border-radius: 12px; 
-        padding: 1.25rem; 
-        width: 220px; 
-        
-        /* Hidden by default */
-        opacity: 0; 
-        visibility: hidden;
-        pointer-events: none; 
-        
-        transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1); 
-        z-index: 100; 
-        box-shadow: 0 20px 40px -10px rgba(0,0,0,0.2) !important; 
+    /* Keep the floating card outside the horizontally scrolling milestone strip. */
+    .gm-dot-anchor:focus-visible { outline: 2px solid #137849; outline-offset: 3px; border-radius: 50%; }
+    .gm-dot-anchor .gm-tooltip { display: none; }
+    .gm-overlay {
+        position: fixed; z-index: 1020; width: min(220px, calc(100vw - 24px));
+        padding-block: 12px;
     }
-    
-    /* Show on Hover */
-    .gm-dot-anchor:hover .gm-tooltip {
-        opacity: 1;
-        visibility: visible;
-        transform: translateX(-50%) translateY(0);
-        pointer-events: auto;
+    .gm-overlay::after {
+        content: ''; position: absolute; left: var(--arrow); transform: translateX(-50%);
+        bottom: 4px; border: 8px solid transparent; border-bottom: 0; border-top-color: white;
     }
-
-    /* Tooltip Arrow */
-    .gm-tooltip::after { 
-        content: ''; 
-        position: absolute; 
-        top: 100%; 
-        left: 50%;
-        transform: translateX(-50%); 
-        border: 8px solid transparent; 
-        border-top-color: #ffffff; 
+    .gm-overlay.below::after { top: 4px; bottom: auto; transform: translateX(-50%) rotate(180deg); }
+    .gm-tooltip {
+        background: white; color: #111827; border: 1px solid #e8ecf0; border-radius: 12px;
+        padding: 1.25rem; overflow-wrap: anywhere; overflow-y: auto;
+        box-shadow: 0 20px 40px -10px rgb(0 0 0 / 20%);
     }
-
-    /* Edge Case: Prevent First Tooltip from falling off the left screen */
-    .gm-tooltip--first { left: 0; transform: translateX(-18px) translateY(10px); }
-    .gm-dot-anchor:hover .gm-tooltip--first { transform: translateX(-18px) translateY(0); }
-    .gm-tooltip--first::after { left: 36px; }
-
-    /* Edge Case: Prevent Last Tooltip from falling off the right screen */
-    .gm-tooltip--last { left: auto; right: 0; transform: translateX(18px) translateY(10px); }
-    .gm-dot-anchor:hover .gm-tooltip--last { transform: translateX(18px) translateY(0); }
-    .gm-tooltip--last::after { left: auto; right: 36px; transform: none; }
 
     /* Inner Tooltip Content */
-    .gm-tooltip__img { width: 100%; max-height: 140px; object-fit: contain; border-radius: 8px; margin-bottom: 0.6rem; display: block; }
+    .gm-tooltip__img { width: 100%; height: 140px; object-fit: contain; border-radius: 8px; margin-bottom: 0.6rem; display: block; }
     .gm-tooltip__name { font-size: 0.9rem; font-weight: 800; margin-bottom: 0.75rem; color: #111827; line-height: 1.3; }
     .gm-tooltip__row { font-size: 0.75rem; color: #6b7280; display: flex; justify-content: space-between; margin-top: 0.4rem; }
     .gm-tooltip__row span:last-child { color: #111827; font-weight: 700; }
@@ -127,10 +95,8 @@
                     </div>
 
                     @foreach ($group['milestones'] as $mi => $milestone)
-                        <div class="gm-dot-anchor" data-index="{{ $mi }}" data-total="{{ $milestoneCount }}">
-                            
-                            {{-- THE TOOLTIP --}}
-                            <div class="gm-tooltip @if($loop->first) gm-tooltip--first @elseif($loop->last) gm-tooltip--last @endif">
+                        <div class="gm-dot-anchor" tabindex="0" aria-describedby="gm-tip-{{ $loop->parent->index }}-{{ $mi }}">
+                            <div class="gm-tooltip" role="tooltip" id="gm-tip-{{ $loop->parent->index }}-{{ $mi }}">
                                 @if (!empty($milestone['banner_url']))
                                     <img class="gm-tooltip__img" src="{{ $milestone['banner_url'] }}" alt="{{ $milestone['name'] }}">
                                 @endif
@@ -156,7 +122,11 @@
 
                             {{-- THE DOT ICON --}}
                             <div class="gm-dot-icon gm-dot-icon--{{ $milestone['unlocked'] ? 'unlocked' : 'locked' }}-{{ $colorKey }}">
-                                <img src="{{ $milestone['banner_url'] ?? asset('img/default-gift.png') }}" alt="{{ $milestone['name'] }}" style="width:20px;height:20px;object-fit:cover;border-radius:50%">
+                                @if (!empty($milestone['banner_url']))
+                                    <img src="{{ $milestone['banner_url'] }}" alt="{{ $milestone['name'] }}">
+                                @else
+                                    <i class="fas fa-gift" role="img" aria-label="{{ $milestone['name'] }}"></i>
+                                @endif
                             </div>
 
                             {{-- THE LABEL BELOW DOT --}}
@@ -190,7 +160,64 @@
 
 <script>
     document.addEventListener('DOMContentLoaded', function() {
-        document.querySelectorAll('.gm-card').forEach(card => {
+        const tracker = document.getElementById('gm-root');
+        if (!tracker) return;
+
+        const overlay = document.createElement('div');
+        overlay.className = 'gm-overlay';
+        let active, origin;
+
+        function closeGift() {
+            if (!active) return;
+            active.prepend(overlay.firstElementChild);
+            overlay.remove();
+            active = null;
+        }
+
+        function showGift(dot) {
+            if (active === dot) return;
+            closeGift();
+            active = dot;
+            const tip = dot.querySelector('.gm-tooltip');
+            const rect = dot.getBoundingClientRect();
+            origin = rect;
+            const center = rect.left + rect.width / 2;
+            overlay.append(tip);
+            document.body.append(overlay);
+
+            const edge = 12;
+            const left = Math.max(edge, Math.min(center - overlay.offsetWidth / 2,
+                document.documentElement.clientWidth - overlay.offsetWidth - edge));
+            const above = rect.top - edge;
+            const below = window.innerHeight - rect.bottom - edge;
+            tip.style.maxHeight = '';
+            const openBelow = overlay.offsetHeight > above && below > above;
+            tip.style.maxHeight = Math.max(0, (openBelow ? below : above) - 24) + 'px';
+            overlay.classList.toggle('below', openBelow);
+            overlay.style.setProperty('--arrow', (center - left) + 'px');
+            overlay.style.left = left + 'px';
+            overlay.style.top = (openBelow ? rect.bottom : rect.top - overlay.offsetHeight) + 'px';
+        }
+
+        function leaveGift(event) {
+            if (!active?.contains(event.relatedTarget) && !overlay.contains(event.relatedTarget)) closeGift();
+        }
+
+        function closeIfMoved() {
+            if (!active) return;
+            const rect = active.getBoundingClientRect();
+            if (rect.left !== origin.left || rect.top !== origin.top) closeGift();
+        }
+
+        overlay.addEventListener('pointerleave', leaveGift);
+        tracker.addEventListener('scroll', closeIfMoved);
+        window.addEventListener('scroll', closeIfMoved);
+        window.addEventListener('resize', closeGift);
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape') closeGift();
+        });
+
+        tracker.querySelectorAll('.gm-card').forEach(card => {
             // 1. Animate Progress Bar safely
             const fill = card.querySelector('.gm-track__fill');
             if (fill) {
@@ -216,6 +243,15 @@
             dots.forEach((dot, i) => {
                 const pct = total > 1 ? (i / (total - 1)) * 100 : 50;
                 dot.style.left = pct + '%';
+                dot.addEventListener('pointerenter', event => {
+                    if (event.pointerType !== 'touch') showGift(dot);
+                });
+                dot.addEventListener('pointerleave', leaveGift);
+                dot.addEventListener('focus', () => showGift(dot));
+                dot.addEventListener('click', () => showGift(dot));
+                dot.addEventListener('blur', () => {
+                    if (active === dot) closeGift();
+                });
             });
         });
     });

@@ -31,6 +31,12 @@ class Field
 
     public array $options;
 
+    public int $maxFiles;
+
+    public int $maxKb;
+
+    public array $disabledYears;
+
     public function __construct(array $config)
     {
         if (! in_array($config['type'], self::$allowedTypes)) {
@@ -43,6 +49,9 @@ class Field
         $this->required = $config['required'] ?? false;
         $this->validation = $config['validation'] ?? null;
         $this->placeholder = $config['placeholder'] ?? null;
+        $this->disabledYears = $config['disabled_years'] ?? [];
+        $this->maxKb = $config['max_kb'] ?? 5120;
+        $this->maxFiles = $config['max_files'] ?? 1;
         $this->options = $config['options'] ?? [];
     }
 

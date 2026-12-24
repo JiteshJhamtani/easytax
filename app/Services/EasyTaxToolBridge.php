@@ -7,6 +7,7 @@ use App\Enums\PaymentStatus;
 use App\Models\Application;
 use App\Models\Service;
 use Illuminate\Support\Facades\Auth;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 class EasyTaxToolBridge
 {
@@ -54,8 +55,9 @@ class EasyTaxToolBridge
             $turnoverKeys = ['business_turnover', 'turnover', 'gross_turnover', 'gross_receipts', 'total_turnover', 'sales'];
             $turnover = 0.0;
             foreach ($turnoverKeys as $tk) {
-                if (! empty($formData[$tk])) {
-                    $turnover = (float) preg_replace('/[^0-9.]/', '', (string) $formData[$tk]);
+                $value = $formData[$tk] ?? null;
+                if (is_scalar($value) && preg_match('/^(?:(?:INR|Rs\.?|₹)\s*)?[\d,]+(?:\.\d+)?$/iD', trim((string) $value))) {
+                    $turnover = (float) preg_replace('/[^0-9.]/', '', (string) $value);
                     if ($turnover > 0) {
                         break;
                     }
@@ -91,7 +93,11 @@ class EasyTaxToolBridge
             if ($application->relationLoaded('media') || $application->media()->exists()) {
                 $mediaItems = $application->relationLoaded('media') ? $application->media : $application->media()->get();
                 $financialDoc = $mediaItems
-                    ->filter(function ($m) {
+                    ->filter(function (Media $m): bool {
+                        if ($m->getCustomProperty('superseded_by') || $m->getCustomProperty('correction')) {
+                            return false;
+                        }
+
                         $ext = strtolower(pathinfo($m->file_name ?? '', PATHINFO_EXTENSION));
 
                         return in_array($ext, ['pdf', 'jpg', 'jpeg', 'png', 'webp']);

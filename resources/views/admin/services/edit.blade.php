@@ -129,7 +129,8 @@
                                                             <option value="Any" {{ empty($rule->frequency) || $rule->frequency === 'Any' ? 'selected' : '' }}>Any</option>
                                                             <option value="monthly" {{ $rule->frequency === 'monthly' ? 'selected' : '' }}>Monthly</option>
                                                             <option value="quarterly" {{ $rule->frequency === 'quarterly' ? 'selected' : '' }}>Quarterly</option>
-                                                            <option value="annual" {{ $rule->frequency === 'annual' ? 'selected' : '' }}>Annual GSTR9</option>
+                                                            <option value="annual" {{ $rule->frequency === 'annual' ? 'selected' : '' }}>Annual (Regular GSTR-9 / Composition GSTR-4)</option>
+                                                            <option value="annual_gstr4" {{ $rule->frequency === 'annual_gstr4' ? 'selected' : '' }}>Annual GSTR-4</option>
                                                         </select>
                                                     </td>
                                                     <td>
@@ -160,6 +161,7 @@
                                 <i class="fas fa-file-invoice-dollar mr-2"></i> ITR Dynamic Pricing Rules
                             </div>
                             <div class="card-body p-0 table-responsive">
+                                @php($itrYears = collect($formConfig['sections']['filing_details']['fields'] ?? [])->firstWhere('name', 'itr_year_1')['options'] ?? [])
                                 <table class="responsive-card-table table table-bordered mb-0" id="pricing-matrix-table-itr">
                                     <thead class="bg-light text-xs text-muted text-uppercase text-center">
                                         <tr>
@@ -174,17 +176,19 @@
                                                   <td>
                                                         <select name="pricing_rules[{{$index}}][itr_type]" class="form-control custom-input">
                                                             <option value="" {{ empty($rule->itr_type) ? 'selected' : '' }}>Any</option>
-                                                            <option value="2026-27" {{ $rule->itr_type === '2026-27' ? 'selected' : '' }}>F.Y. 2026-27 (Current)</option>
-                                                            <option value="2025-26" {{ $rule->itr_type === '2025-26' ? 'selected' : '' }}>F.Y. 2025-26 (ITR-U)</option>
-                                                            <option value="2024-25" {{ $rule->itr_type === '2024-25' ? 'selected' : '' }}>F.Y. 2024-25 (ITR-U)</option>
-                                                            <option value="2023-24" {{ $rule->itr_type === '2023-24' ? 'selected' : '' }}>F.Y. 2023-24 (ITR-U)</option>
+                                                            @foreach ($itrYears as $year => $label)
+                                                                <option value="{{ $year }}" @selected($rule->itr_type === $year)>{{ $label }}</option>
+                                                            @endforeach
+                                                            @if ($rule->itr_type && !isset($itrYears[$rule->itr_type]))
+                                                                <option selected value="{{ $rule->itr_type }}">{{ $rule->itr_type }}</option>
+                                                            @endif
                                                         </select>
                                                     </td>
                                                     <td>
                                                         <select name="pricing_rules[{{$index}}][user_type]" class="form-control custom-input">
                                                             <option value="" {{ empty($rule->user_type) ? 'selected' : '' }}>Any</option>
-                                                            <option value="vle" {{ $rule->user_type === 'vle' ? 'selected' : '' }}>VLE</option>
-                                                            <option value="user" {{ $rule->user_type === 'user' ? 'selected' : '' }}>User/Citizen</option>
+                                                            <option value="vle" {{ $rule->user_type === 'vle' ? 'selected' : '' }}>Self</option>
+                                                            <option value="user" {{ $rule->user_type === 'user' ? 'selected' : '' }}>Customer</option>
                                                         </select>
                                                     </td>
                                                     <td>
@@ -204,8 +208,8 @@
                                                     <td>
                                                         <select name="pricing_rules[{{$index}}][turnover]" class="form-control custom-input">
                                                             <option value="" {{ empty($rule->turnover) ? 'selected' : '' }}>Any</option>
-                                                            <option value="less_than_20l" {{ $rule->turnover === 'less_than_20l' ? 'selected' : '' }}>< 20 Lakh</option>
-                                                            <option value="more_than_20l" {{ $rule->turnover === 'more_than_20l' ? 'selected' : '' }}>> 20 Lakh</option>
+                                                            <option value="less_than_20l" {{ $rule->turnover === 'less_than_20l' ? 'selected' : '' }}>Below ₹20 lakh</option>
+                                                            <option value="more_than_20l" {{ $rule->turnover === 'more_than_20l' ? 'selected' : '' }}>₹20 lakh or more</option>
                                                         </select>
                                                     </td>
                                                     <td>
@@ -240,7 +244,7 @@
                                 <table class="responsive-card-table table table-bordered mb-0" id="pricing-matrix-table-annual">
                                     <thead class="bg-light text-xs text-muted text-uppercase text-center">
                                         <tr>
-                                            <th>Total Bills</th>
+                                            <th>Bills per month</th>
                                             <th>Price (₹)</th>
                                             <th>VLE Comm (₹)</th>
                                             <th>Action</th>
@@ -254,8 +258,8 @@
                                                         {{-- Notice we use 'turnover' here to save DB space! --}}
                                                         <select name="pricing_rules[{{$index}}][turnover]" class="form-control custom-input">
                                                             <option value="Any" {{ empty($rule->turnover) || $rule->turnover === 'Any' ? 'selected' : '' }}>Any</option>
-                                                            <option value="less_than_15" {{ $rule->turnover === 'less_than_15' ? 'selected' : '' }}>Less than 15</option>
-                                                            <option value="more_than_15" {{ $rule->turnover === 'more_than_15' ? 'selected' : '' }}>More than 15</option>
+                                                            <option value="less_than_15" {{ $rule->turnover === 'less_than_15' ? 'selected' : '' }}>0–14</option>
+                                                            <option value="more_than_15" {{ $rule->turnover === 'more_than_15' ? 'selected' : '' }}>15 or more</option>
                                                         </select>
                                                     </td>
                                                     <td><input type="number" step="0.01" name="pricing_rules[{{$index}}][base_price]" class="form-control custom-input" value="{{ $rule->base_price }}" required></td>
@@ -296,17 +300,35 @@
                 </div>
             </div>
 
-            {{-- Form Builder --}}
-            @include('admin.services.partials.form-builder')
+
 
             {{-- Submit --}}
             <div class="d-flex justify-content-end mt-4 mb-4">
                 <a href="{{ route('admin.services.index') }}" class="btn btn-light font-weight-bold mr-2 text-muted">Cancel</a>
                 <button type="submit" class="btn btn-success font-weight-bold shadow-sm px-4">
-                    <i class="fas fa-save mr-1"></i> Save Changes
+                    <i class="fas fa-save mr-1"></i> Save service details and pricing
                 </button>
             </div>
         </form>
+        @if ($formConfig && !in_array($service->slug,['project-report','balance-sheet','testing']))
+        <form method="POST" action="{{ route('admin.services.form', $service) }}">
+            @csrf
+            <input type="hidden" name="revision" value="{{ $state['revision'] ?? 'initial' }}">
+            @if(isset($state['draft']))<p>Editing an unpublished draft.</p>@endif
+            @if($errors->any())<div class="alert alert-danger">{{ $errors->first() }}</div>@endif
+            @include('admin.services.partials.form-builder')
+            <button type="button" class="btn btn-light" id="preview-schema">Preview fields</button>
+            <button class="btn btn-secondary" name="operation" value="draft">Save form draft</button>
+            <button class="btn btn-primary" name="operation" value="publish">Publish form only</button>
+            @if(!empty($state['history']))
+                <select name="version" aria-label="Previous form version">
+                @foreach(array_reverse(array_keys($state['history'])) as $version)<option>{{ $version }}</option>@endforeach
+                </select>
+                <button class="btn btn-outline-primary" name="operation" value="restore">Restore and publish</button>
+            @endif
+        </form>
+        <section id="schema-preview" class="modern-card bg-white mt-4 p-3" hidden></section>
+        @endif
     </div>
 @endsection
 
@@ -335,7 +357,7 @@
             var tr = document.createElement('tr');
             var html = '<td><select name="pricing_rules['+rowIndex+'][gst_type]" class="form-control custom-input"><option value="Any">Any</option><option value="regular">Regular</option><option value="composition">Composition</option></select></td>' +
                        '<td><select name="pricing_rules['+rowIndex+'][turnover]" class="form-control custom-input"><option value="Any">Any</option><option value="nil">Nil</option><option value="upto_35">Upto 35 Bills (Regular1)</option><option value="above_35">Above 35 Bills (Regular2)</option><option value="nil_turnover">Nil Turnover</option><option value="with_turnover">With Turnover</option></select></td>' +
-                       '<td><select name="pricing_rules['+rowIndex+'][frequency]" class="form-control custom-input"><option value="Any">Any</option><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="annual">Annual GSTR9</option><option value="annual_gstr4">Annual GSTR4</option></select></td>' +
+                       '<td><select name="pricing_rules['+rowIndex+'][frequency]" class="form-control custom-input"><option value="Any">Any</option><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="annual">Annual (Regular GSTR-9 / Composition GSTR-4)</option><option value="annual_gstr4">Annual GSTR4</option></select></td>' +
                        '<td><select name="pricing_rules['+rowIndex+'][plan]" class="form-control custom-input"><option value="Any">Any</option><option value="one_time">One Time</option><option value="yearly_12">Yearly (12 Filings/Year)</option><option value="yearly_4">Yearly (4 Filings/Year)</option></select></td>' +
                        '<td><input type="number" step="0.01" name="pricing_rules['+rowIndex+'][base_price]" class="form-control custom-input" placeholder="0.00" required></td>' +
                        '<td><input type="number" step="0.01" name="pricing_rules['+rowIndex+'][commission_amount]" class="form-control custom-input" placeholder="0.00"></td>' +
@@ -345,15 +367,16 @@
             rowIndex++;
         }
       function addItrRow() {
+            const yearOptions = Object.entries(@js($itrYears ?? [])).map(([year, label]) => new Option(label, year).outerHTML).join('');
             var tableBody = document.querySelector('#pricing-matrix-table-itr tbody');
             if(!tableBody) return;
             var tr = document.createElement('tr');
             
-            var html = '<td><select name="pricing_rules['+rowIndex+'][itr_type]" class="form-control custom-input"><option value="">Any</option><option value="2026-27">F.Y. 2026-27 (Current)</option><option value="2025-26">F.Y. 2025-26 (ITR-U)</option><option value="2024-25">F.Y. 2024-25 (ITR-U)</option><option value="2023-24">F.Y. 2023-24 (ITR-U)</option></select></td>' +
-                       '<td><select name="pricing_rules['+rowIndex+'][user_type]" class="form-control custom-input"><option value="">Any</option><option value="vle">VLE</option><option value="user">User/Citizen</option></select></td>' +
+            var html = '<td><select name="pricing_rules['+rowIndex+'][itr_type]" class="form-control custom-input"><option value="">Any</option>' + yearOptions + '</select></td>' +
+                       '<td><select name="pricing_rules['+rowIndex+'][user_type]" class="form-control custom-input"><option value="">Any</option><option value="vle">Self</option><option value="user">Customer</option></select></td>' +
                        '<td><select name="pricing_rules['+rowIndex+'][itr_salary]" class="form-control custom-input"><option value="">Any</option><option value="yes">Yes</option><option value="no">No</option></select></td>' +
                        '<td><select name="pricing_rules['+rowIndex+'][itr_business]" class="form-control custom-input"><option value="">Any</option><option value="yes">Yes</option><option value="no">No</option></select></td>' +
-                       '<td><select name="pricing_rules['+rowIndex+'][turnover]" class="form-control custom-input"><option value="">Any</option><option value="less_than_20l">< 20 Lakh</option><option value="more_than_20l">> 20 Lakh</option></select></td>' +
+                       '<td><select name="pricing_rules['+rowIndex+'][turnover]" class="form-control custom-input"><option value="">Any</option><option value="less_than_20l">Below ₹20 lakh</option><option value="more_than_20l">₹20 lakh or more</option></select></td>' +
                        '<td><select name="pricing_rules['+rowIndex+'][itr_capital_gains]" class="form-control custom-input"><option value="">Any</option><option value="yes">Yes</option><option value="no">No</option></select></td>' +
                        '<td><input type="number" step="0.01" name="pricing_rules['+rowIndex+'][base_price]" class="form-control custom-input" placeholder="0.00" required></td>' +
                        '<td><input type="number" step="0.01" name="pricing_rules['+rowIndex+'][commission_amount]" class="form-control custom-input" placeholder="0.00"></td>' +
@@ -369,7 +392,7 @@
             if(!tableBody) return;
             var tr = document.createElement('tr');
             
-            var html = '<td><select name="pricing_rules['+rowIndex+'][turnover]" class="form-control custom-input"><option value="Any">Any</option><option value="less_than_15">Less than 15</option><option value="more_than_15">More than 15</option></select></td>' +
+            var html = '<td><select name="pricing_rules['+rowIndex+'][turnover]" class="form-control custom-input"><option value="Any">Any</option><option value="less_than_15">0–14</option><option value="more_than_15">15 or more</option></select></td>' +
                        '<td><input type="number" step="0.01" name="pricing_rules['+rowIndex+'][base_price]" class="form-control custom-input" placeholder="0.00" required></td>' +
                        '<td><input type="number" step="0.01" name="pricing_rules['+rowIndex+'][commission_amount]" class="form-control custom-input" placeholder="0.00"></td>' +
                        '<td class="text-center align-middle"><button type="button" class="btn btn-danger btn-sm rounded" onclick="this.closest(\'tr\').remove()"><i class="fas fa-trash"></i></button></td>';

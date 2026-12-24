@@ -16,6 +16,7 @@ use App\Http\Controllers\Admin\MarketerController;
 use App\Http\Controllers\Admin\NotificationController;
 use App\Http\Controllers\Admin\PayoutController;
 use App\Http\Controllers\Admin\ServiceController as AdminServiceController;
+use App\Http\Controllers\Admin\SystemHealthController;
 use App\Http\Controllers\Admin\TabBadgeController;
 use App\Http\Controllers\Admin\TeamController;
 use App\Http\Controllers\Agent\ApplicationController as AgentApplicationController;
@@ -26,14 +27,17 @@ use App\Http\Controllers\Agent\MarginLedgerController;
 use App\Http\Controllers\Agent\SubAgentController;
 use App\Http\Controllers\Agent\SubAgentPricingController;
 use App\Http\Controllers\AgentCreator\AgentController as AgentCreatorAgentController;
+use App\Http\Controllers\ApplicationDocumentController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\ConfirmablePasswordController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\Front\ApplicationController;
+use App\Http\Controllers\Front\ItrLookupController;
 use App\Http\Controllers\Front\PageController;
 use App\Http\Controllers\Front\ServiceController;
+use App\Http\Controllers\Front\ServiceDraftController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\StorageMediaController;
 use App\Http\Controllers\Team\DashboardController;
@@ -159,18 +163,42 @@ Route::post('/reset-password', [NewPasswordController::class, 'store'])
 */
 Route::get('/auto-login', [AuthenticatedSessionController::class, 'crossServerLogin']);
 
-Route::post('/agent/validate-coupon', [CouponController::class, 'validateCoupon'])->name('agent.validate_coupon');
+Route::middleware(['auth', 'throttle:30,1,application-files:'])->prefix('application-files/{application}')->group(function (): void {
+    Route::get('/export/{format}', [ApplicationDocumentController::class, 'export'])->whereIn('format', ['zip', 'pdf'])->name('application.files.export');
+    Route::post('/{media}', [ApplicationDocumentController::class, 'update'])->whereNumber('media')->name('application.files.update');
+});
+
+Route::post('/agent/validate-coupon', [CouponController::class, 'validateCoupon'])->middleware(['auth', 'agent', 'throttle:60,1,agent-coupon:'])->name('agent.validate_coupon');
 
 Route::middleware(['auth', 'agent', 'sidebar'])->prefix('services')->group(function () {
 
     Route::get('/', [ServiceController::class, 'index'])
         ->name('services.index');
 
+    Route::get('/lookup/pincode/{pincode}', [ItrLookupController::class, 'pincode'])
+        ->middleware('throttle:60,1,agent-lookup:')->name('services.lookup.pincode');
+    Route::get('/lookup/ifsc/{ifsc}', [ItrLookupController::class, 'ifsc'])
+        ->middleware('throttle:60,1,agent-lookup:')->name('services.lookup.ifsc');
+
     Route::get('/{slug}', [ServiceController::class, 'show'])
         ->name('services.show');
 
+    Route::post('/{slug}/client-match', [ServiceController::class, 'returningClient'])
+        ->middleware('throttle:30,1,agent-client-match:')->name('services.client-match');
+    Route::post('/{slug}/previous-client', [ServiceController::class, 'returningClient'])
+        ->middleware('throttle:15,1,agent-history:')->name('services.previous-client');
+    Route::post('/itr-filing/returning-client', [ServiceController::class, 'returningClient'])
+        ->middleware('throttle:15,1,agent-history:')->name('services.returning-client');
+
+    Route::post('/{slug}/draft/part', [ServiceDraftController::class, 'upload'])
+        ->middleware('throttle:600,1,agent-upload:')->name('services.draft.upload');
+    Route::post('/{slug}/draft', [ServiceDraftController::class, 'store'])
+        ->middleware('throttle:60,1,agent-draft:')->name('services.draft.store');
+    Route::post('/{slug}/resume', [ServiceDraftController::class, 'resume'])
+        ->middleware('throttle:30,1,agent-resume:')->name('services.draft.resume');
+
     Route::post('/{slug}/apply', [ApplicationController::class, 'store'])
-        ->middleware('throttle:20,1')
+        ->middleware('throttle:20,1,agent-apply:')
         ->name('applications.store');
 
 });
@@ -305,6 +333,9 @@ Route::middleware(['auth', 'team'])->prefix('team')->name('team.')->group(functi
 Route::middleware(['auth', 'admin', 'sidebar'])->prefix('admin')->name('admin.')->group(function () {
 
     Route::post('/applications/{id}/assign', [AdminApplicationController::class, 'assignTeam'])->name('applications.assign');
+
+    Route::get('/settings/system-health', SystemHealthController::class)
+        ->name('system-health');
 
     Route::get('/dashboard', [AdminDashboardController::class, 'index'])
         ->name('dashboard');
@@ -544,6 +575,7 @@ Route::middleware(['auth', 'admin', 'sidebar'])->prefix('admin')->name('admin.')
         Route::post('/services', [AdminServiceController::class, 'store'])->name('services.store');
         Route::get('/services/{service}', [AdminServiceController::class, 'show'])->name('services.show');
         Route::get('/services/{service}/edit', [AdminServiceController::class, 'edit'])->name('services.edit');
+        Route::post('/services/{service}/form', [AdminServiceController::class, 'saveForm'])->name('services.form');
         Route::put('/services/{service}', [AdminServiceController::class, 'update'])->name('services.update');
         Route::patch('/services/{service}/toggle-status', [AdminServiceController::class, 'toggleStatus'])->name('services.toggle-status');
 
@@ -669,26 +701,31 @@ Route::middleware('auth')->group(function () {
 |--------------------------------------------------------------------------
 */
 
-Route::middleware(['auth', 'throttle:15,1'])->group(function () {
+Route::middleware('auth')->group(function () {
 
     Route::post('/applications/{application}/retry-payment', [ApplicationController::class, 'retryPayment'])
+        ->middleware('throttle:15,1,payment-retry:')
         ->name('applications.retryPayment');
 
     Route::post('/payment/success', [ApplicationController::class, 'paymentSuccess'])
+        ->middleware('throttle:15,1,payment-confirm:')
         ->name('payment.success');
 
     Route::post('/payment/failure', [ApplicationController::class, 'paymentFailure'])
+        ->middleware('throttle:15,1,payment-confirm:')
         ->name('payment.failure');
 
     Route::get('/payment/result', [ApplicationController::class, 'result'])
+        ->middleware('throttle:15,1,payment-result:')
         ->name('payment.result');
 
     Route::get('/payment/status/{transactionId}', [ApplicationController::class, 'checkStatus'])
+        ->middleware('throttle:15,1,payment-status:')
         ->name('payment.status');
 });
 
 Route::post('/payment/webhook', [ApplicationController::class, 'webhook'])
-    ->middleware('throttle:60,1')
+    ->middleware('throttle:60,1,payment-webhook:')
     ->name('payment.webhook');
 
 // B2B Sync routes removed as requested

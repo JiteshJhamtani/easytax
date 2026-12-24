@@ -368,6 +368,12 @@
         </a>
 
         <div class="sb-section">System</div>
+        @if(auth()->user()->canViewSystemHealth())
+            <a href="{{ route('admin.system-health') }}" class="sb-item {{ request()->routeIs('admin.system-health') ? 'active' : '' }}" data-label="System Health">
+                <span class="sb-item__icon"><i class="fas fa-heartbeat"></i></span>
+                System Health
+            </a>
+        @endif
         <div class="sb-has-submenu {{ request()->is('admin/gifts*') ? 'open' : '' }}">
             <div class="sb-submenu-toggle {{ request()->is('admin/gifts*') ? 'active' : '' }}" onclick="this.parentElement.classList.toggle('open')">
                 <span class="sb-item__icon"><i class="fas fa-gift"></i></span>

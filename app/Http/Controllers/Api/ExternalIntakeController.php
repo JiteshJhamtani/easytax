@@ -187,6 +187,10 @@ class ExternalIntakeController extends Controller
             return response()->json(['error' => 'Application mismatch'], 403);
         }
 
+        if ($mediaItem->getCustomProperty('superseded_by') || $mediaItem->getCustomProperty('correction')) {
+            return response()->json(['error' => 'Document no longer current'], 403);
+        }
+
         $path = $mediaItem->getPath();
         if (! file_exists($path)) {
             return response()->json(['error' => 'File not found on disk'], 404);

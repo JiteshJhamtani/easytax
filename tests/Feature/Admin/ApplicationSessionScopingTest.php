@@ -19,11 +19,11 @@ beforeEach(function () {
 
 it('scopes admin application index KPI stats to the active session', function () {
     $currentSession = SessionResolver::current()['label'];
-    $olderSessionCount = Application::where('service_id', $this->service->id)
+    $visible = Application::where('service_id', $this->service->id)
         ->whereNotIn('status', ['DRAFT', 'CANCELLED', 'FAILED'])
-        ->where('payment_status', '!=', 'FAILED')
-        ->inSession('2025-26 S2')
-        ->count();
+        ->where('payment_status', '!=', 'FAILED');
+    $currentSessionCount = (clone $visible)->inSession($currentSession)->count();
+    $olderSessionCount = (clone $visible)->inSession('2025-26 S2')->count();
 
     // Create an application in an older session
     Application::factory()->create([
@@ -34,12 +34,12 @@ it('scopes admin application index KPI stats to the active session', function ()
         'created_at' => '2026-08-01 10:00:00',
     ]);
 
-    // When viewing for current session (which has 0 applications)
+    // The older submission must leave the current session unchanged.
     actingAs($this->admin)
         ->withSession(['easytax_active_session' => $currentSession])
         ->get(route('admin.applications.index', ['type' => 'itr-filing']))
         ->assertSuccessful()
-        ->assertViewHas('stats', fn ($stats) => (int) ($stats->total ?? 0) === 0);
+        ->assertViewHas('stats', fn ($stats) => (int) ($stats->total ?? 0) === $currentSessionCount);
 
     // When viewing for the older session
     actingAs($this->admin)
@@ -51,10 +51,10 @@ it('scopes admin application index KPI stats to the active session', function ()
 
 it('scopes admin application datatable data to the active session', function () {
     $currentSession = SessionResolver::current()['label'];
-    $olderDatatableCount = Application::where('service_id', $this->service->id)
-        ->whereNotIn('status', ['DRAFT', 'CANCELLED', 'FAILED'])
-        ->inSession('2025-26 S2')
-        ->count();
+    $visible = Application::where('service_id', $this->service->id)
+        ->whereNotIn('status', ['DRAFT', 'CANCELLED', 'FAILED']);
+    $currentDatatableCount = (clone $visible)->inSession($currentSession)->count();
+    $olderDatatableCount = (clone $visible)->inSession('2025-26 S2')->count();
 
     Application::factory()->create([
         'service_id' => $this->service->id,
@@ -69,7 +69,7 @@ it('scopes admin application datatable data to the active session', function () 
         ->withSession(['easytax_active_session' => $currentSession])
         ->getJson(route('admin.applications.data', ['type' => 'itr-filing']))
         ->assertSuccessful()
-        ->assertJsonPath('recordsTotal', 0);
+        ->assertJsonPath('recordsTotal', $currentDatatableCount);
 
     // Datatable for the older session
     actingAs($this->admin)
