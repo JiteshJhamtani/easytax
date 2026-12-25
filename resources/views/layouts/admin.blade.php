@@ -142,9 +142,10 @@
         .sb-submenu-toggle.active { background: var(--surface); color: var(--text); border-radius: 0 25px 25px 0; margin-right: 1.5rem; }
         .sb-submenu-toggle.active .sb-item__icon { color: var(--green); opacity: 1; }
         .sb-submenu-arrow { margin-left: auto; transition: transform 0.2s; font-size: 0.75rem; }
-        .sb-has-submenu.open .sb-submenu-arrow { transform: rotate(180deg); }
+        .sb-has-submenu > summary::-webkit-details-marker { display: none; }
+        .sb-has-submenu[open] > summary .sb-submenu-arrow { transform: rotate(180deg); }
         .sb-submenu { display: none; flex-direction: column; background: rgba(0,0,0,0.1); padding: 0.5rem 0; margin-bottom: 0.2rem; }
-        .sb-has-submenu.open .sb-submenu { display: flex; }
+        .sb-has-submenu[open] > .sb-submenu { display: flex; }
         .sb-subitem { padding: 0.5rem 1.5rem 0.5rem 3.5rem; color: var(--slate-muted); text-decoration: none; font-size: 0.85rem; font-weight: 600; transition: var(--t); }
         .sb-subitem:hover { color: var(--slate-hi); text-decoration: none; }
         .sb-subitem.active { color: var(--green); }
@@ -262,99 +263,52 @@
     {{-- ADMIN ONLY SECTION --}}
     {{-- ========================================== --}}
     @if(auth()->user()->isAdmin())
-        <div class="sb-section">Core</div>
-        
         <a href="{{ url('admin/dashboard') }}" class="sb-item {{ request()->routeIs('admin.dashboard') || request()->is('admin/dashboard*') ? 'active' : '' }}" data-label="Dashboard">
             <span class="sb-item__icon"><i class="fas fa-chart-pie"></i></span>
             Dashboard
             @if(request()->is('admin/dashboard*'))<span class="sb-item__dot"></span>@endif
         </a>
 
-        {{-- NATIVE PORTAL SWITCHER --}}
-        <div class="sb-has-submenu" x-data="{ 
-            search: '', 
-            servers: [
-                { id: 'marketing', name: 'Marketing' },
-                { id: 'b2b', name: 'B2B Master' },
-                { id: 'upwest', name: 'Upwest' },
-                { id: 'uat', name: 'UAT' },
-                { id: 'finance', name: 'Finance (Coming Soon)' }
-            ],
-            get filteredServers() {
-                return this.servers
-                    .filter(s => s.name.toLowerCase().includes(this.search.toLowerCase()))
-                    .slice(0, 4);
-            }
-        }">
-            <div class="sb-submenu-toggle" onclick="this.parentElement.classList.toggle('open')">
-                <span class="sb-item__icon"><i class="fas fa-server"></i></span>
-                Switch Portal
-                <i class="fas fa-chevron-down sb-submenu-arrow"></i>
-            </div>
-            <div class="sb-submenu">
-                <div style="padding: 0.5rem 1.5rem 0.5rem 2.8rem;">
-                    <div style="position: relative;">
-                        <i class="fas fa-search" style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 0.7rem;"></i>
-                        <input type="text" x-model="search" placeholder="Search servers..." style="width: 100%; padding: 0.35rem 0.5rem 0.35rem 1.8rem; border-radius: 4px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.75rem; outline: none;">
-                    </div>
-                </div>
-                <template x-for="server in filteredServers" :key="server.id">
-                    <a :href="'/admin/switch-server/' + server.id" class="sb-subitem" style="padding-left: 2.8rem;">
-                        <span x-text="server.name"></span>
-                    </a>
-                </template>
-                <div x-show="filteredServers.length === 0" style="padding: 0.5rem 1.5rem 0.5rem 2.8rem; color: var(--text-muted); font-size: 0.8rem;">
-                    No portals found.
-                </div>
-            </div>
-        </div>
-
-        @if(strtoupper(auth()->user()->role) !== 'SUB-ADMIN')
-        <a href="{{ route('admin.gst-reminders.index') }}" class="sb-item {{ request()->routeIs('admin.gst-reminders.*') ? 'active' : '' }}" data-label="GST reminders">
-            <span class="sb-item__icon"><i class="fab fa-whatsapp"></i></span>
-            <span class="sb-item__label">GST reminders</span>
-        </a>
-        <div class="sb-section">Management</div>
-        <a href="{{ url('admin/services') }}" class="sb-item {{ request()->is('admin/services*') ? 'active' : '' }}" data-label="Services">
-            <span class="sb-item__icon"><i class="fas fa-concierge-bell"></i></span>
-            Services
-            @if(request()->is('admin/services*'))<span class="sb-item__dot"></span>@endif
-        </a>
-        @endif
-
-        <div class="sb-section">Application Types</div>
-        <a href="{{ route('admin.applications.index', ['tab' => 'website']) }}" class="sb-item {{ (request()->query('tab') === 'website' || request()->query('type') === 'website') ? 'active' : '' }}" data-label="Website Orders">
+        @php
+            $activeApplicationType = request()->routeIs('admin.applications.index')
+                ? (request()->query('tab') ?? request()->query('type', 'other'))
+                : null;
+        @endphp
+        <div class="sb-section">Applications</div>
+        <a href="{{ route('admin.applications.index', ['tab' => 'website']) }}" class="sb-item {{ $activeApplicationType === 'website' ? 'active' : '' }}" data-label="Website Orders">
             <span class="sb-item__icon"><i class="fas fa-globe text-primary"></i></span>
             <span class="sb-item__label">Website Orders</span>
             @include('layouts.partials.sidebar-tab-badges', ['tabKey' => 'website'])
-            @if(request()->routeIs('admin.applications.index') && (request()->query('tab') === 'website' || request()->query('type') === 'website'))<span class="sb-item__dot"></span>@endif
+            @if($activeApplicationType === 'website')<span class="sb-item__dot"></span>@endif
         </a>
-        <a href="{{ route('admin.applications.index', ['type' => 'itr-filing']) }}" class="sb-item {{ request()->query('type') === 'itr-filing' ? 'active' : '' }}" data-label="ITR Filing">
+        <a href="{{ route('admin.applications.index', ['type' => 'itr-filing']) }}" class="sb-item {{ $activeApplicationType === 'itr-filing' ? 'active' : '' }}" data-label="ITR Filing">
             <span class="sb-item__icon"><i class="fas fa-file-invoice-dollar"></i></span>
             <span class="sb-item__label">ITR Filing</span>
             @include('layouts.partials.sidebar-tab-badges', ['tabKey' => 'itr-filing'])
         </a>
-        <a href="{{ route('admin.applications.index', ['type' => 'gst-registration']) }}" class="sb-item {{ request()->query('type') === 'gst-registration' ? 'active' : '' }}" data-label="GST Registration">
+        <a href="{{ route('admin.applications.index', ['type' => 'gst-registration']) }}" class="sb-item {{ $activeApplicationType === 'gst-registration' ? 'active' : '' }}" data-label="GST Registration">
             <span class="sb-item__icon"><i class="fas fa-id-card"></i></span>
             <span class="sb-item__label">GST Registration</span>
             @include('layouts.partials.sidebar-tab-badges', ['tabKey' => 'gst-registration'])
         </a>
-        <a href="{{ route('admin.applications.index', ['type' => 'gst-return-filing']) }}" class="sb-item {{ request()->query('type') === 'gst-return-filing' ? 'active' : '' }}" data-label="GST Return">
+        <a href="{{ route('admin.applications.index', ['type' => 'gst-return-filing']) }}" class="sb-item {{ $activeApplicationType === 'gst-return-filing' ? 'active' : '' }}" data-label="GST Return">
             <span class="sb-item__icon"><i class="fas fa-file-invoice"></i></span>
             <span class="sb-item__label">GST Return</span>
             @include('layouts.partials.sidebar-tab-badges', ['tabKey' => 'gst-return-filing'])
         </a>
-        <a href="{{ route('admin.applications.index', ['type' => 'other']) }}" class="sb-item {{ request()->routeIs('admin.applications.index') && request()->query('type', 'other') === 'other' ? 'active' : '' }}" data-label="Other Apps">
+        <a href="{{ route('admin.applications.index', ['type' => 'other']) }}" class="sb-item {{ $activeApplicationType === 'other' ? 'active' : '' }}" data-label="Other Apps">
             <span class="sb-item__icon"><i class="fas fa-folder"></i></span>
             <span class="sb-item__label">Other Apps</span>
             @include('layouts.partials.sidebar-tab-badges', ['tabKey' => 'other'])
-            @if(request()->routeIs('admin.applications.index') && request()->query('type', 'other') === 'other')<span class="sb-item__dot"></span>@endif
+            @if($activeApplicationType === 'other')<span class="sb-item__dot"></span>@endif
         </a>
-        <a href="{{ route('admin.applications.index', ['type' => 'incomplete']) }}" class="sb-item {{ request()->query('type') === 'incomplete' ? 'active' : '' }}" data-label="Incomplete Apps">
+        <a href="{{ route('admin.applications.index', ['type' => 'incomplete']) }}" class="sb-item {{ $activeApplicationType === 'incomplete' ? 'active' : '' }}" data-label="Incomplete Apps">
             <span class="sb-item__icon"><i class="fas fa-exclamation-triangle"></i></span>
             <span class="sb-item__label">Incomplete Apps</span>
             @include('layouts.partials.sidebar-tab-badges', ['tabKey' => 'incomplete'])
         </a>
+
+        <div class="sb-section">People</div>
         <a href="{{ url('admin/agents') }}" class="sb-item {{ request()->is('admin/agents*') ? 'active' : '' }}" data-label="Agents">
             <span class="sb-item__icon"><i class="fas fa-user-tie"></i></span>
             Agents
@@ -371,44 +325,113 @@
             @if(request()->routeIs('admin.team.*'))<span class="sb-item__dot"></span>@endif
         </a>
 
-        <div class="sb-section">System</div>
-        @if(auth()->user()->canViewSystemHealth())
-            <a href="{{ route('admin.system-health') }}" class="sb-item {{ request()->routeIs('admin.system-health') ? 'active' : '' }}" data-label="System Health">
-                <span class="sb-item__icon"><i class="fas fa-heartbeat"></i></span>
-                System Health
+    @endif
+
+    @if(auth()->user()->isAdmin())
+        <div class="sb-section">Management</div>
+        @if(strtoupper(auth()->user()->role) !== 'SUB-ADMIN')
+            <a href="{{ url('admin/services') }}" class="sb-item {{ request()->is('admin/services*') ? 'active' : '' }}" data-label="Services">
+                <span class="sb-item__icon"><i class="fas fa-concierge-bell"></i></span>
+                Services
+                @if(request()->is('admin/services*'))<span class="sb-item__dot"></span>@endif
             </a>
         @endif
-        <div class="sb-has-submenu {{ request()->is('admin/gifts*') ? 'open' : '' }}">
-            <div class="sb-submenu-toggle {{ request()->is('admin/gifts*') ? 'active' : '' }}" onclick="this.parentElement.classList.toggle('open')">
+        <details class="sb-has-submenu"@if(request()->is('admin/gifts*')) open @endif>
+            <summary class="sb-submenu-toggle {{ request()->is('admin/gifts*') ? 'active' : '' }}">
                 <span class="sb-item__icon"><i class="fas fa-gift"></i></span>
                 Gifts
                 <i class="fas fa-chevron-down sb-submenu-arrow"></i>
-            </div>
+            </summary>
             <div class="sb-submenu">
                 <a href="{{ url('admin/gifts') }}" class="sb-subitem {{ request()->routeIs('admin.gifts.index') ? 'active' : '' }}">All Gifts</a>
                 <a href="{{ url('admin/gifts/eligibility') }}" class="sb-subitem {{ request()->routeIs('admin.gifts.eligibility*') ? 'active' : '' }}">Eligibility</a>
             </div>
-        </div>
-        <a href="{{ route('admin.coupons.index') }}" class="sb-item {{ request()->routeIs('admin.coupons.*') ? 'active' : '' }}" data-label="Promo Campaigns">
-            <span class="sb-item__icon"><i class="fas fa-ticket-alt"></i></span>
-            Coupons
-            @if(request()->routeIs('admin.coupons.*'))<span class="sb-item__dot"></span>@endif
-        </a>
-        <a href="{{ route('admin.tab-badges.index') }}" class="sb-item {{ request()->routeIs('admin.tab-badges.*') ? 'active' : '' }}" data-label="Tab Badges">
-            <span class="sb-item__icon"><i class="fas fa-tags"></i></span>
-            Tab Badges
-            @if(request()->routeIs('admin.tab-badges.*'))<span class="sb-item__dot"></span>@endif
-        </a>
-        <a href="{{ url('admin/pages') }}" class="sb-item {{ request()->is('admin/pages*') ? 'active' : '' }}" data-label="Pages">
-            <span class="sb-item__icon"><i class="fas fa-file-alt"></i></span>
-            Pages
-            @if(request()->is('admin/pages*'))<span class="sb-item__dot"></span>@endif
-        </a>
-        <a href="{{ route('admin.bulk-passwords.index') }}" class="sb-item {{ request()->routeIs('admin.bulk-passwords.*') ? 'active' : '' }}" data-label="Bulk Passwords">
-            <span class="sb-item__icon"><i class="fas fa-key"></i></span>
-            Bulk Passwords
-            @if(request()->routeIs('admin.bulk-passwords.*'))<span class="sb-item__dot"></span>@endif
-        </a>
+        </details>
+
+        @php
+            $systemActive = request()->routeIs(
+                'admin.gst-reminders.*', 'admin.coupons.*', 'admin.tab-badges.*',
+                'admin.bulk-passwords.*', 'admin.system-health'
+            ) || request()->is('admin/pages*');
+        @endphp
+        <details class="sb-has-submenu"@if($systemActive) open @endif>
+            <summary class="sb-submenu-toggle {{ $systemActive ? 'active' : '' }}">
+                <span class="sb-item__icon"><i class="fas fa-cog"></i></span>
+                System
+                <i class="fas fa-chevron-down sb-submenu-arrow"></i>
+            </summary>
+            <div class="sb-submenu">
+                @if(strtoupper(auth()->user()->role) !== 'SUB-ADMIN')
+                <a href="{{ route('admin.gst-reminders.index') }}" class="sb-item {{ request()->routeIs('admin.gst-reminders.*') ? 'active' : '' }}" data-label="GST reminders">
+                    <span class="sb-item__icon"><i class="fab fa-whatsapp"></i></span>
+                    <span class="sb-item__label">GST reminders</span>
+                </a>
+                @endif
+                <a href="{{ route('admin.coupons.index') }}" class="sb-item {{ request()->routeIs('admin.coupons.*') ? 'active' : '' }}" data-label="Promo Campaigns">
+                    <span class="sb-item__icon"><i class="fas fa-ticket-alt"></i></span>
+                    Coupons
+                    @if(request()->routeIs('admin.coupons.*'))<span class="sb-item__dot"></span>@endif
+                </a>
+                <a href="{{ url('admin/pages') }}" class="sb-item {{ request()->is('admin/pages*') ? 'active' : '' }}" data-label="Pages">
+                    <span class="sb-item__icon"><i class="fas fa-file-alt"></i></span>
+                    Pages
+                    @if(request()->is('admin/pages*'))<span class="sb-item__dot"></span>@endif
+                </a>
+                <a href="{{ route('admin.tab-badges.index') }}" class="sb-item {{ request()->routeIs('admin.tab-badges.*') ? 'active' : '' }}" data-label="Tab Badges">
+                    <span class="sb-item__icon"><i class="fas fa-tags"></i></span>
+                    Tab Badges
+                    @if(request()->routeIs('admin.tab-badges.*'))<span class="sb-item__dot"></span>@endif
+                </a>
+                <a href="{{ route('admin.bulk-passwords.index') }}" class="sb-item {{ request()->routeIs('admin.bulk-passwords.*') ? 'active' : '' }}" data-label="Bulk Passwords">
+                    <span class="sb-item__icon"><i class="fas fa-key"></i></span>
+                    Bulk Passwords
+                    @if(request()->routeIs('admin.bulk-passwords.*'))<span class="sb-item__dot"></span>@endif
+                </a>
+                @if(auth()->user()->canViewSystemHealth())
+                    <a href="{{ route('admin.system-health') }}" class="sb-item {{ request()->routeIs('admin.system-health') ? 'active' : '' }}" data-label="System Health">
+                        <span class="sb-item__icon"><i class="fas fa-heartbeat"></i></span>
+                        System Health
+                    </a>
+                @endif
+                <details class="sb-has-submenu" x-data="{
+                    search: '',
+                    servers: [
+                        { id: 'marketing', name: 'Marketing' },
+                        { id: 'b2b', name: 'B2B Master' },
+                        { id: 'upwest', name: 'Upwest' },
+                        { id: 'uat', name: 'UAT' },
+                        { id: 'finance', name: 'Finance (Coming Soon)' }
+                    ],
+                    get filteredServers() {
+                        return this.servers
+                            .filter(s => s.name.toLowerCase().includes(this.search.toLowerCase()))
+                            .slice(0, 4);
+                    }
+                }">
+                    <summary class="sb-submenu-toggle">
+                        <span class="sb-item__icon"><i class="fas fa-server"></i></span>
+                        Switch Portal
+                        <i class="fas fa-chevron-down sb-submenu-arrow"></i>
+                    </summary>
+                    <div class="sb-submenu">
+                        <div style="padding: 0.5rem 1.5rem 0.5rem 2.8rem;">
+                            <div style="position: relative;">
+                                <i class="fas fa-search" style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 0.7rem;"></i>
+                                <input type="text" x-model="search" placeholder="Search servers..." style="width: 100%; padding: 0.35rem 0.5rem 0.35rem 1.8rem; border-radius: 4px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.75rem; outline: none;">
+                            </div>
+                        </div>
+                        <template x-for="server in filteredServers" :key="server.id">
+                            <a :href="'/admin/switch-server/' + server.id" class="sb-subitem" style="padding-left: 2.8rem;">
+                                <span x-text="server.name"></span>
+                            </a>
+                        </template>
+                        <div x-show="filteredServers.length === 0" style="padding: 0.5rem 1.5rem 0.5rem 2.8rem; color: var(--text-muted); font-size: 0.8rem;">
+                            No portals found.
+                        </div>
+                    </div>
+                </details>
+            </div>
+        </details>
     @endif
 
     {{-- ========================================== --}}
@@ -416,6 +439,11 @@
     {{-- ========================================== --}}
     @if(strtoupper(auth()->user()->role) !== 'TEAM')
         <div class="sb-section">Marketing CRM</div>
+        <a href="{{ route('crm.leads.index') }}" class="sb-item {{ request()->is('crm/leads*') ? 'active' : '' }}" data-label="Leads">
+            <span class="sb-item__icon"><i class="fas fa-magnet"></i></span>
+            Leads
+            @if(request()->is('crm/leads*'))<span class="sb-item__dot"></span>@endif
+        </a>
         @if(auth()->user()->isAdmin())
             <a href="{{ route('crm.marketers.index') }}" class="sb-item {{ request()->is('crm/marketers*') ? 'active' : '' }}" data-label="Marketers">
                 <span class="sb-item__icon"><i class="fas fa-bullhorn"></i></span>
@@ -423,11 +451,6 @@
                 @if(request()->is('crm/marketers*'))<span class="sb-item__dot"></span>@endif
             </a>
         @endif
-        <a href="{{ route('crm.leads.index') }}" class="sb-item {{ request()->is('crm/leads*') ? 'active' : '' }}" data-label="Leads">
-            <span class="sb-item__icon"><i class="fas fa-magnet"></i></span>
-            Leads
-            @if(request()->is('crm/leads*'))<span class="sb-item__dot"></span>@endif
-        </a>
     @endif
 </nav>
     </aside>

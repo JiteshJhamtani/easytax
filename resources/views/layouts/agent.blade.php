@@ -91,6 +91,14 @@
         .sb-item.active { background: var(--surface); color: var(--text); border-radius: 0 25px 25px 0; margin-right: 1.5rem; }
         .sb-item.active .sb-item__icon { color: var(--green); opacity: 1; }
         .sb-item__icon { width: 20px; display: flex; justify-content: center; align-items: center; flex-shrink: 0; opacity: 0.8; transition: opacity .2s; }
+        .sb-new-application {
+            justify-content: center; gap: 0.5rem; margin: 0.75rem 1rem 1rem; padding: 0.85rem;
+            background: var(--green-dark); color: white; border-radius: 12px; font-weight: 700;
+            transition: background-color 160ms ease;
+        }
+        .sb-new-application .sb-item__icon { opacity: 1; }
+        .sb-new-application:hover { background: #10643b; color: white; }
+        .sb-new-application:focus-visible { outline: 2px solid white; outline-offset: 3px; }
         .sb-item__dot { width: 8px; height: 8px; background: var(--green); border-radius: 50%; margin-left: auto; flex-shrink: 0; }
         .sb-item__label { flex: 1; min-width: 0; }
 
@@ -257,52 +265,58 @@
         </a>
 
         <nav class="sb-nav">
-            <div class="sb-section">Applications</div>
-            
-            <a href="{{ url('agent/dashboard') }}" wire:navigate class="sb-item {{ request()->routeIs('agent.dashboard') ? 'active' : '' }}" data-label="Dashboard">
+            <a href="{{ url('agent/dashboard') }}" wire:navigate class="sb-item {{ request()->routeIs('agent.dashboard') ? 'active' : '' }}" data-label="Dashboard" aria-label="Dashboard">
                 <span class="sb-item__icon">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
                 </span>
-                Dashboard
+                <span class="sb-item__label">Dashboard</span>
                 @if(request()->is('agent/dashboard*'))<span class="sb-item__dot"></span>@endif
             </a>
-            
-            
-            <a href="{{ url('services') }}" wire:navigate class="sb-item {{ request()->is('services') ? 'active' : '' }}" data-label="More Services">
-                <span class="sb-item__icon">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
+
+            <a href="{{ url('services') }}" wire:navigate class="sb-item sb-new-application"
+               data-label="New Application" aria-label="New Application" title="New Application">
+                <span class="sb-item__icon" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                        <path d="M12 5v14M5 12h14"/>
+                    </svg>
                 </span>
-                More Services
-            </a> 
-       <div class="sb-section">Application Types</div>
+                <span class="sb-item__label">New Application</span>
+            </a>
+
+            @php
+                $activeApplicationType = request()->routeIs('agent.applications.index')
+                    ? request()->query('type', 'other')
+                    : null;
+            @endphp
+            <div class="sb-section">Applications</div>
 
 
-            <a href="{{ route('agent.applications.index', ['type' => 'itr-filing']) }}" class="sb-item {{ request()->query('type') === 'itr-filing' ? 'active' : '' }}" data-label="ITR Filing">
+            <a href="{{ route('agent.applications.index', ['type' => 'itr-filing']) }}" class="sb-item {{ $activeApplicationType === 'itr-filing' ? 'active' : '' }}" data-label="ITR Filing">
                 <span class="sb-item__icon"><i class="fas fa-file-invoice-dollar"></i></span>
                 <span class="sb-item__label">ITR Filing</span>
                 @include('layouts.partials.sidebar-tab-badges', ['tabKey' => 'itr-filing'])
             </a>
 
-            <a href="{{ route('agent.applications.index', ['type' => 'gst-registration']) }}" class="sb-item {{ request()->query('type') === 'gst-registration' ? 'active' : '' }}" data-label="GST Registration">
+            <a href="{{ route('agent.applications.index', ['type' => 'gst-registration']) }}" class="sb-item {{ $activeApplicationType === 'gst-registration' ? 'active' : '' }}" data-label="GST Registration">
                 <span class="sb-item__icon"><i class="fas fa-id-card"></i></span>
                 <span class="sb-item__label">GST Registration</span>
                 @include('layouts.partials.sidebar-tab-badges', ['tabKey' => 'gst-registration'])
             </a>
             
-            <a href="{{ route('agent.applications.index', ['type' => 'gst-return-filing']) }}" class="sb-item {{ request()->query('type') === 'gst-return-filing' ? 'active' : '' }}" data-label="GST Return">
+            <a href="{{ route('agent.applications.index', ['type' => 'gst-return-filing']) }}" class="sb-item {{ $activeApplicationType === 'gst-return-filing' ? 'active' : '' }}" data-label="GST Return">
                 <span class="sb-item__icon"><i class="fas fa-file-invoice"></i></span>
                 <span class="sb-item__label">GST Return</span>
                 @include('layouts.partials.sidebar-tab-badges', ['tabKey' => 'gst-return-filing'])
             </a>
 
-            <a href="{{ route('agent.applications.index', ['type' => 'other']) }}" class="sb-item {{ request()->query('type', 'other') === 'other' ? 'active' : '' }}" data-label="Other Apps">
+            <a href="{{ route('agent.applications.index', ['type' => 'other']) }}" class="sb-item {{ $activeApplicationType === 'other' ? 'active' : '' }}" data-label="Other Apps">
                 <span class="sb-item__icon"><i class="fas fa-folder"></i></span>
                 <span class="sb-item__label">Other Apps</span>
                 @include('layouts.partials.sidebar-tab-badges', ['tabKey' => 'other'])
             </a>
 
             @if(auth()->check() && auth()->user()->canManageTeam())
-            <div class="sb-section">Team & Margins</div>
+            <div class="sb-section">Team & Earnings</div>
 
             <a href="{{ route('agent.sub-agents.index') }}" class="sb-item {{ request()->routeIs('agent.sub-agents.*') ? 'active' : '' }}" data-label="My Team">
                 <span class="sb-item__icon"><i class="fas fa-users"></i></span>
