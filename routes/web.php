@@ -301,6 +301,9 @@ Route::middleware(['auth', 'agent', 'sidebar'])->prefix('agent')->name('agent.')
 Route::middleware(['auth', 'agent_creator'])->prefix('agent-creator')->name('agent-creator.')->group(function () {
     Route::get('/dashboard', [AgentCreatorAgentController::class, 'index'])->name('dashboard');
     Route::post('/agents', [AgentCreatorAgentController::class, 'store'])->name('agents.store');
+    Route::post('/agents/update-password', [AgentCreatorAgentController::class, 'updatePassword'])
+        ->middleware('throttle:15,1')
+        ->name('agents.update-password');
 });
 
 // ==========================================

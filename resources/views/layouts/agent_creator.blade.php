@@ -127,7 +127,7 @@
             <div class="sb-section">Menu</div>
             <a href="{{ route('agent-creator.dashboard') }}" class="sb-item active">
                 <span class="sb-item__icon"><i class="fas fa-user-plus"></i></span>
-                Add Agent
+                Manage Agents
                 <span class="sb-item__dot"></span>
             </a>
         </nav>

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Mail\AgentApprovalRequestMail;
 use App\Mail\AgentApprovedMail;
+use App\Mail\AgentPasswordUpdatedMail;
 use App\Mail\AgentRejectedMail;
 use App\Models\AgentRequest;
 use App\Models\Setting;
@@ -20,14 +21,16 @@ use Throwable;
 class AgentRegistrationService
 {
     /**
-     * Directly create an active agent account (by an Agent Creator), generate a password, and email credentials.
+     * Directly create an active agent account (by an Agent Creator), generate or set a password, and email credentials.
      *
-     * @param  array{name: string, email: string, mobile_number?: string|null, whatsapp_no?: string|null, address?: string|null}  $data
+     * @param  array{name: string, email: string, password?: string|null, mobile_number?: string|null, whatsapp_no?: string|null, address?: string|null}  $data
      * @return array{agent: User, mail_error: string|null}
      */
     public function createDirectAgent(array $data, User $creator): array
     {
-        $plainPassword = Str::password(10, letters: true, numbers: true, symbols: false);
+        $plainPassword = ! empty($data['password'])
+            ? $data['password']
+            : Str::password(10, letters: true, numbers: true, symbols: false);
 
         $agent = DB::transaction(function () use ($data, $creator, $plainPassword): User {
             return User::forceCreate([
@@ -51,6 +54,46 @@ class AgentRegistrationService
         } catch (Throwable $e) {
             $mailError = $e->getMessage();
             Log::error("Failed sending agent credentials email to {$agent->email} for user #{$agent->id}: ".$mailError);
+        }
+
+        return [
+            'agent' => $agent,
+            'mail_error' => $mailError,
+        ];
+    }
+
+    /**
+     * Update an existing agent's password (matched by exact email or agent_code) and email the updated credentials.
+     *
+     * @return array{agent: User, mail_error: string|null}
+     */
+    public function updateAgentPassword(string $identifier, string $newPassword): array
+    {
+        $trimmed = trim($identifier);
+        $lower = Str::lower($trimmed);
+        $upper = Str::upper($trimmed);
+
+        $agent = User::query()
+            ->where(DB::raw('UPPER(role)'), 'AGENT')
+            ->where(function ($query) use ($lower, $upper): void {
+                $query->where(DB::raw('LOWER(email)'), $lower)
+                    ->orWhere(DB::raw('UPPER(agent_code)'), $upper);
+            })
+            ->first();
+
+        if (! $agent) {
+            throw new InvalidArgumentException('No agent account found matching that Email or Agent User ID.');
+        }
+
+        $agent->password = Hash::make($newPassword);
+        $agent->save();
+
+        $mailError = null;
+        try {
+            Mail::to($agent->email)->send(new AgentPasswordUpdatedMail($agent, $newPassword));
+        } catch (Throwable $e) {
+            $mailError = $e->getMessage();
+            Log::error("Failed sending updated password email to {$agent->email} for user #{$agent->id}: ".$mailError);
         }
 
         return [

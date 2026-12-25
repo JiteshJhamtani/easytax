@@ -1,6 +1,7 @@
 <?php
 
 use App\Mail\AgentApprovedMail;
+use App\Mail\AgentPasswordUpdatedMail;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
@@ -82,7 +83,9 @@ test('agent creator logs in to add-agent dashboard only and cannot access admin,
     $this->actingAs($creator)
         ->get(route('agent-creator.dashboard'))
         ->assertSuccessful()
-        ->assertSee('Add New Agent')
+        ->assertSee('Create New Agent')
+        ->assertSee('Update Agent Password')
+        ->assertDontSee('Agents Added By You')
         ->assertDontSee('Export');
 
     $this->actingAs($creator)->get(route('admin.dashboard'))->assertForbidden();
@@ -142,15 +145,22 @@ test('agent creator creates active agent, emails generated password and agent us
     expect($emailedPassword)->toBeString()->toHaveLength(10);
     expect(Hash::check($emailedPassword, $agent->password))->toBeTrue();
 
-    // Ensure generated password is NOT flashed or shown on the creator's dashboard, and other creator's agents are hidden
+    // Ensure generated password is NOT shown, and on a normal dashboard load NO agent details are exposed
     expect(session('success'))->not->toContain($emailedPassword);
 
     $this->actingAs($creator)
         ->get(route('agent-creator.dashboard'))
         ->assertSuccessful()
-        ->assertSee('Vikram Patel')
-        ->assertSee($agent->agent_code)
         ->assertDontSee($emailedPassword)
+        ->assertDontSee('Other Creator Agent');
+
+    // After the one-time flash is consumed, the dashboard exposes zero agent details
+    $this->actingAs($creator)
+        ->get(route('agent-creator.dashboard'))
+        ->assertSuccessful()
+        ->assertDontSee('Vikram Patel')
+        ->assertDontSee($newAgentEmail)
+        ->assertDontSee($agent->agent_code)
         ->assertDontSee('Other Creator Agent');
 
     // New agent can log in using the emailed password and reaches agent dashboard
@@ -214,4 +224,113 @@ test('visiting root url before logging in as agent creator or agent does not cau
             'password' => 'agentpass123',
         ])
         ->assertRedirect(route('agent.dashboard', absolute: false));
+});
+
+test('agent creator can create an agent with manual password and update any agent password by email or agent code', function () {
+    $creator = User::factory()->create(['role' => 'AGENT_CREATOR', 'is_active' => true]);
+    $manualEmail = creatorTestEmail('manualagent');
+
+    Mail::fake();
+
+    // 1. Create agent with manual password
+    $this->actingAs($creator)
+        ->post(route('agent-creator.agents.store'), [
+            'name' => 'Manual Agent',
+            'email' => $manualEmail,
+            'password' => 'manualPass99',
+        ])
+        ->assertRedirect(route('agent-creator.dashboard'))
+        ->assertSessionHas('success');
+
+    $manualAgent = User::where('email', $manualEmail)->firstOrFail();
+    expect(Hash::check('manualPass99', $manualAgent->password))->toBeTrue();
+
+    Mail::assertSent(AgentApprovedMail::class, function (AgentApprovedMail $mail) use ($manualAgent) {
+        return $mail->hasTo($manualAgent->email) && $mail->plainPassword === 'manualPass99';
+    });
+
+    // 2. Update password for another existing agent by Agent User ID (AGT-...)
+    $otherAgent = User::factory()->create([
+        'role' => 'agent',
+        'agent_code' => 'AGT-'.random_int(700000, 999999),
+        'email' => creatorTestEmail('existingagent'),
+        'is_active' => true,
+        'password' => Hash::make('oldpass123'),
+    ]);
+
+    $this->actingAs($creator)
+        ->post(route('agent-creator.agents.update-password'), [
+            'identifier' => $otherAgent->agent_code,
+            'new_password' => 'newpass456',
+            'new_password_confirmation' => 'newpass456',
+        ])
+        ->assertRedirect(route('agent-creator.dashboard'))
+        ->assertSessionHas('success');
+
+    expect(Hash::check('newpass456', $otherAgent->fresh()->password))->toBeTrue();
+
+    Mail::assertSent(AgentPasswordUpdatedMail::class, function (AgentPasswordUpdatedMail $mail) use ($otherAgent) {
+        return $mail->hasTo($otherAgent->email) && $mail->plainPassword === 'newpass456';
+    });
+
+    // 3. Update password by Email
+    $this->actingAs($creator)
+        ->post(route('agent-creator.agents.update-password'), [
+            'identifier' => strtoupper($otherAgent->email),
+            'new_password' => 'emailReset789',
+            'new_password_confirmation' => 'emailReset789',
+        ])
+        ->assertRedirect(route('agent-creator.dashboard'))
+        ->assertSessionHas('success');
+
+    expect(Hash::check('emailReset789', $otherAgent->fresh()->password))->toBeTrue();
+
+    // Agent can log in with the new password
+    $this->post('/logout');
+    $this->post('/login', [
+        'email' => $otherAgent->email,
+        'password' => 'emailReset789',
+    ])->assertRedirect(route('agent.dashboard', absolute: false));
+    $this->assertAuthenticatedAs($otherAgent);
+});
+
+test('agent creator cannot update password of admin, sub-admin, team, marketer, or non-existent user', function (string $role) {
+    $creator = User::factory()->create(['role' => 'AGENT_CREATOR', 'is_active' => true]);
+    $protectedUser = User::factory()->create([
+        'role' => $role,
+        'is_active' => true,
+        'password' => Hash::make('keepOriginal123'),
+    ]);
+
+    Mail::fake();
+
+    $this->actingAs($creator)
+        ->post(route('agent-creator.agents.update-password'), [
+            'identifier' => $protectedUser->email,
+            'new_password' => 'hacked999',
+            'new_password_confirmation' => 'hacked999',
+        ])
+        ->assertSessionHasErrors('identifier');
+
+    expect(Hash::check('keepOriginal123', $protectedUser->fresh()->password))->toBeTrue();
+    Mail::assertNothingSent();
+})->with([
+    'admin' => 'ADMIN',
+    'super-admin' => 'SUPER_ADMIN',
+    'sub-admin' => 'SUB-ADMIN',
+    'team' => 'TEAM',
+    'marketer' => 'MARKETER',
+    'agent-creator' => 'AGENT_CREATOR',
+]);
+
+test('non-agent-creator roles cannot call agent creator update-password route', function () {
+    $agent = User::factory()->create(['role' => 'agent', 'is_active' => true]);
+
+    $this->actingAs($agent)
+        ->post(route('agent-creator.agents.update-password'), [
+            'identifier' => $agent->email,
+            'new_password' => 'newpass123',
+            'new_password_confirmation' => 'newpass123',
+        ])
+        ->assertForbidden();
 });

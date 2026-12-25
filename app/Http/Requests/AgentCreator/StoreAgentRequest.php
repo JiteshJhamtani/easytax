@@ -44,6 +44,7 @@ class StoreAgentRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            'password' => ['nullable', 'string', 'min:6'],
             'mobile_number' => ['nullable', 'string', 'regex:/^[0-9+\-\s()]{7,20}$/', 'max:20'],
             'whatsapp_no' => ['nullable', 'string', 'regex:/^[0-9+\-\s()]{7,20}$/', 'max:20'],
             'address' => ['nullable', 'string', 'max:500'],
