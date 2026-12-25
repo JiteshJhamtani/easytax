@@ -16,3 +16,4 @@ Schedule::call(function (): void {
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+Schedule::command('gst:send-reminders')->everyFiveMinutes()->withoutOverlapping();

@@ -10,6 +10,8 @@ use App\Http\Controllers\Admin\BulkPasswordController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\GiftController;
 use App\Http\Controllers\Admin\GiftEligibilityController;
+use App\Http\Controllers\Admin\GstDatabaseUpdateController;
+use App\Http\Controllers\Admin\GstReminderController;
 use App\Http\Controllers\Admin\LeadController;
 use App\Http\Controllers\Admin\MarginPayoutController;
 use App\Http\Controllers\Admin\MarketerController;
@@ -334,6 +336,9 @@ Route::middleware(['auth', 'admin', 'sidebar'])->prefix('admin')->name('admin.')
 
     Route::post('/applications/{id}/assign', [AdminApplicationController::class, 'assignTeam'])->name('applications.assign');
 
+    Route::match(['get', 'post'], '/settings/gst-database-update', GstDatabaseUpdateController::class)
+        ->middleware('throttle:10,1')->name('gst-database-update');
+
     Route::get('/settings/system-health', SystemHealthController::class)
         ->name('system-health');
 
@@ -557,6 +562,9 @@ Route::middleware(['auth', 'admin', 'sidebar'])->prefix('admin')->name('admin.')
     | Notifications
     |--------------------------------------------------------------------------
     */
+    Route::get('/gst-reminders', [GstReminderController::class, 'index'])->middleware('can:manage-gst-reminders')->name('gst-reminders.index');
+    Route::post('/gst-reminders/{reminder}/stop', [GstReminderController::class, 'stop'])->middleware('can:manage-gst-reminders')->name('gst-reminders.stop');
+
     Route::get('/notifications', [NotificationController::class, 'index'])
         ->name('notifications.index');
     Route::post('/notifications/{id}/read', [NotificationController::class, 'markAsRead'])

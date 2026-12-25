@@ -3,6 +3,19 @@ function initAgentIntake(form) {
     const language = document.getElementById('intake-language');
     const hindi = () => language.value === 'hi';
     const fields = form.elements;
+    const consent = form.querySelector('[data-gst-consent]');
+    if (consent) {
+        const phone = fields.namedItem(consent.dataset.gstConsent);
+        const showRecipient = () => {
+            const digits = (phone?.value || '').replace(/\D/g, '');
+            consent.querySelector('[data-gst-number]').textContent = digits.length >= 10 ? ' to •••• ' + digits.slice(-4) : '';
+        };
+        phone?.addEventListener('input', () => {
+            consent.querySelectorAll('input').forEach(choice => choice.checked = false);
+            showRecipient();
+        });
+        showRecipient();
+    }
     initDocumentUploads(form, hindi);
     const submit = form.querySelector('.intake-submit button');
     const background = new Set();
@@ -532,7 +545,7 @@ function initDraftSaving(form, hindi, track) {
         const values = {};
         for (const field of form.elements) {
             if (!field.name || field.disabled || ['password', 'hidden', 'file'].includes(field.type)
-                || /password|authorization/.test(field.name)
+                || field.closest('[data-gst-consent]') || /password|authorization/.test(field.name)
                 || (['radio', 'checkbox'].includes(field.type) && !field.checked)) continue;
             values[field.name] = field.value;
         }

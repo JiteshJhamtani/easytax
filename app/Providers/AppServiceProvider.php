@@ -29,6 +29,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Gate::define('manage-gst-reminders', fn (User $user): bool => in_array(strtoupper($user->role), ['ADMIN', 'SUPER_ADMIN'], true));
+
         $builder = app(FormSchema::class);
         // Keep the diagnostic route available if a published form cannot be decoded.
         $forms = request()->is('admin/settings/system-health') ? [] : $builder->definitions();

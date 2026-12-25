@@ -35,6 +35,22 @@
     </div>
     <div class="alert alert-danger" data-upload-error role="alert" hidden></div>
     <div id="identity-proofs" hidden class="form-section"></div>
+    @if ($form->service()->slug === 'gst-registration')
+        <fieldset class="form-section gst-choice" data-gst-consent="{{ $form->service()->whatsapp_number_field ?: 'mobile' }}" aria-labelledby="gst-question" aria-describedby="gst-recipient">
+            <div class="gst-question">
+                <i class="fab fa-whatsapp" aria-hidden="true"></i>
+                <div>
+                    <strong id="gst-question">Want a GST filing reminder on WhatsApp? <span class="text-danger">*</span></strong>
+                    <small id="gst-recipient">One message from EasyTax 10 days after registration<span data-gst-number></span>.</small>
+                </div>
+            </div>
+            <div class="gst-options">
+                <label><input type="radio" name="gst_reminder_choice[]" value="yes" autocomplete="off" required> Yes, remind me</label>
+                <label><input type="radio" name="gst_reminder_choice[]" value="no" autocomplete="off" required> No thanks</label>
+            </div>
+            @error('gst_reminder_choice')<div class="text-danger" role="alert">{{ $message }}</div>@enderror
+        </fieldset>
+    @endif
     <label class="intake-choice"><input type="checkbox" name="skip_history" value="1" @checked(old('skip_history'))> Exclude this application from future autofill</label>
     <div class="intake-submit">
         <a class="mobile-fees" href="#fee-summary">View fees</a>

@@ -310,6 +310,10 @@
         </div>
 
         @if(strtoupper(auth()->user()->role) !== 'SUB-ADMIN')
+        <a href="{{ route('admin.gst-reminders.index') }}" class="sb-item {{ request()->routeIs('admin.gst-reminders.*') ? 'active' : '' }}" data-label="GST reminders">
+            <span class="sb-item__icon"><i class="fab fa-whatsapp"></i></span>
+            <span class="sb-item__label">GST reminders</span>
+        </a>
         <div class="sb-section">Management</div>
         <a href="{{ url('admin/services') }}" class="sb-item {{ request()->is('admin/services*') ? 'active' : '' }}" data-label="Services">
             <span class="sb-item__icon"><i class="fas fa-concierge-bell"></i></span>

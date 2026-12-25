@@ -2,6 +2,14 @@
 
 return [
 
+    'msg91' => [
+        'enabled' => env('MSG91_GST_ENABLED', false),
+        'key' => env('MSG91_AUTH_KEY'),
+        'sender' => env('MSG91_WHATSAPP_NUMBER'),
+        'template' => env('MSG91_GST_TEMPLATE'),
+        'language' => env('MSG91_GST_LANGUAGE', 'en'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Third Party Services

@@ -7,6 +7,7 @@ use App\Enums\PaymentStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AgentMarginLog;
 use App\Models\Application;
+use App\Models\GstReminder;
 use App\Models\PaymentLog;
 use App\Models\Service;
 use App\Models\User;
@@ -183,6 +184,27 @@ class ApplicationController extends Controller
     private function saveApplication(Request $request, Service $service, array $validated, ApplicationDocumentService $applicationDocumentService, ?string $key, ?stdClass $coupon): Application
     {
         $slug = $service->slug;
+        $consent = null;
+        if ($service->slug === 'gst-registration') {
+            $choice = $request->validate([
+                'gst_reminder_choice' => ['required', 'array', 'size:1'],
+                'gst_reminder_choice.0' => ['required', 'string', 'in:yes,no'],
+            ], [
+                'gst_reminder_choice.*' => 'Select Yes or No for the WhatsApp filing reminder.',
+            ])['gst_reminder_choice'][0];
+            $field = $service->whatsapp_number_field ?: 'mobile';
+            $phone = GstReminder::phone($validated[$field] ?? null);
+            if ($choice === 'yes' && ! $phone) {
+                throw ValidationException::withMessages([$field => 'Provide a valid Indian mobile number for the WhatsApp reminder.']);
+            }
+            $consent = [
+                'granted' => $choice === 'yes',
+                'phone' => $phone,
+                'recorded_by' => $request->user()->id,
+                'recorded_at' => now()->toDateTimeString(),
+            ];
+        }
+
         $quote = ApplicationPricing::quote($service, $validated);
         $finalPrice = $quote['price'];
         $couponBonus = $coupon?->bonus_amount ?? 0;
@@ -224,6 +246,7 @@ class ApplicationController extends Controller
         }
 
         $attributes = [
+            ...($consent === null ? [] : ['gst_whatsapp_consent' => $consent]),
             'expected_amount_paise' => (int) round($amountToPay * 100),
             'agent_id' => $agentId,
             'sub_agent_id' => $subAgentId,

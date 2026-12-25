@@ -286,6 +286,7 @@ async function runCases(browser,page,admin,team){
                 await page.unroute('**/draft/part');
                 await retry.click();
             }
+            if(tag==='gstreg') await page.check('[data-gst-consent] input[value=yes]');
             stage='validate checkout';
             const invalid=await page.locator('.agent-form :invalid').evaluateAll(all=>all.map(el=>el.name+' '+el.validationMessage));
             assert.deepEqual(invalid,[]);

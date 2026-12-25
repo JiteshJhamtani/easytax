@@ -31,6 +31,7 @@ class Application extends Model implements HasMedia
         'source',
         'customer_name',
         'customer_phone',
+        'gst_whatsapp_consent',
         'customer_email',
         'service_name_fallback',
         'idempotency_key',
@@ -63,6 +64,7 @@ class Application extends Model implements HasMedia
 
     protected $casts = [
         'form_data' => 'array',
+        'gst_whatsapp_consent' => 'array',
         'status' => ApplicationStatus::class,
         'payment_status' => PaymentStatus::class,
         'started_at' => 'datetime',
@@ -113,6 +115,12 @@ class Application extends Model implements HasMedia
                 Cache::forget(SidebarBadgeService::CACHE_KEY.'_agent_'.$app->agent_id);
             }
         };
+
+        static::saved(function (Application $application): void {
+            if ($application->wasChanged(['status', 'completed_at']) || $application->wasRecentlyCreated) {
+                GstReminder::syncCompletion($application);
+            }
+        });
 
         static::saved($clearBadgeCache);
         static::deleted($clearBadgeCache);

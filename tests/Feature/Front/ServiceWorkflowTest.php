@@ -107,6 +107,10 @@ function workflowPayload(string $slug, array $overrides = []): array
         $payload += ['primary_bank' => '1', 'applicant_authorization' => '1'];
     }
 
+    if ($slug === 'gst-registration') {
+        $payload += ['gst_reminder_choice' => ['yes']];
+    }
+
     return $payload;
 }
 
@@ -116,7 +120,7 @@ it('processes each form from entry through payment, operator assignment and comp
     $payload = workflowPayload($slug);
     foreach (array_keys($payload) as $key) {
         if ($key !== 'documents') {
-            $page->assertSee('name="'.$key.'"', false);
+            $page->assertSee('name="'.$key.($key === 'gst_reminder_choice' ? '[]' : '').'"', false);
         }
     }
 
@@ -132,7 +136,9 @@ it('processes each form from entry through payment, operator assignment and comp
         ->and($case->payment_status)->toBe(PaymentStatus::PENDING)
         ->and($case->form_data)->not->toHaveKey('documents');
     foreach ($payload as $key => $value) {
-        if ($key === 'documents') {
+        if ($key === 'gst_reminder_choice') {
+            expect($case->gst_whatsapp_consent['granted'])->toBeTrue();
+        } elseif ($key === 'documents') {
             foreach (array_keys($value) as $collection) {
                 expect($case->getMedia($collection))->toHaveCount(1);
             }
@@ -732,3 +738,36 @@ it('matches the ITR fee summary and submit button to the order through every age
     ['agency', true, false, 32500, 35],
     ['inherited', true, true, 113000, 0],
 ])->skip(! getenv('AGENT_BROWSER_PATH') || ! getenv('UAT_CATALOG_TESTS'), 'Requires Chromium and the isolated service catalog.');
+
+it('requires a single customer decision before GST checkout', function (): void {
+    workflowService('gst-registration');
+    $payload = workflowPayload('gst-registration');
+    $this->get(route('services.show', 'gst-registration'))->assertOk()
+        ->assertSeeText('Want a GST filing reminder on WhatsApp?')
+        ->assertSeeText('Yes, remind me')->assertSeeText('No thanks')
+        ->assertDontSeeText('Ask the customer if EasyTax');
+    unset($payload['gst_reminder_choice']);
+    $this->post(route('applications.store', 'gst-registration'), $payload)->assertSessionHasErrors('gst_reminder_choice');
+    $this->post(route('applications.store', 'gst-registration'), $payload + ['gst_reminder_choice' => ['yes', 'no']])->assertSessionHasErrors('gst_reminder_choice');
+    $this->assertDatabaseMissing('applications', ['agent_id' => $this->agent->id]);
+});
+
+it('automatically schedules only opted in GST customers after completion', function (string $choice): void {
+    $slug = 'gst-registration';
+    workflowService($slug);
+    $this->mock(RazorpayService::class)->shouldReceive('createOrder')->once()
+        ->andReturn(['success' => true, 'amount' => 60000, 'currency' => 'INR', 'order_id' => 'order_consent']);
+    $payload = workflowPayload($slug, ['gst_reminder_choice' => [$choice], 'mobile' => '9999999999']);
+    $this->post(route('applications.store', $slug), $payload)->assertSessionHasNoErrors();
+    $case = Application::where('agent_id', $this->agent->id)->sole();
+    expect($case->gst_whatsapp_consent['granted'])->toBe($choice === 'yes')
+        ->and($case->gst_whatsapp_consent['recorded_by'])->toBe($this->agent->id)
+        ->and($case->form_data)->not->toHaveKey('gst_reminder_choice');
+    $this->assertDatabaseMissing('gst_reminders', ['application_id' => $case->id]);
+    $case->markAsCompleted();
+    if ($choice === 'no') {
+        $this->assertDatabaseMissing('gst_reminders', ['application_id' => $case->id]);
+    } else {
+        $this->assertDatabaseHas('gst_reminders', ['application_id' => $case->id, 'status' => 'scheduled', 'consented_phone' => '919999999999', 'confirmed_by' => $this->agent->id, 'due_at' => $case->completed_at->copy()->addDays(10)]);
+    }
+})->with(['yes', 'no']);
