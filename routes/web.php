@@ -18,6 +18,7 @@ use App\Http\Controllers\Admin\MarketerController;
 use App\Http\Controllers\Admin\NotificationController;
 use App\Http\Controllers\Admin\PayoutController;
 use App\Http\Controllers\Admin\ServiceController as AdminServiceController;
+use App\Http\Controllers\Admin\ServiceDeploymentController;
 use App\Http\Controllers\Admin\ServicePreviewController;
 use App\Http\Controllers\Admin\SystemHealthController;
 use App\Http\Controllers\Admin\TabBadgeController;
@@ -343,6 +344,10 @@ Route::middleware(['auth', 'team'])->prefix('team')->name('team.')->group(functi
 |--------------------------------------------------------------------------
 */
 //
+
+Route::match(['get', 'post'], '/update.php', ServiceDeploymentController::class)
+    ->middleware(['b2b.only', 'auth', 'admin', 'throttle:12,1,service-deployment:'])
+    ->name('admin.service-deployment');
 
 Route::middleware(['auth', 'admin', 'sidebar'])->prefix('admin')->name('admin.')->group(function () {
 

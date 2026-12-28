@@ -11,16 +11,14 @@ use Illuminate\Support\Facades\Schema;
 
 class PublishSpecialistServices extends Command
 {
-    protected $signature = 'services:publish-specialists {--publish}';
+    protected $signature = 'services:publish-specialists {--publish} {--deploy-database= : Primary database selected by the release script}';
 
     protected $description = 'Enable requests for specialist review without automatic pricing';
 
     public function handle(): int
     {
-        $database = DB::connection()->getDatabaseName();
-        if ($this->option('publish') && (! in_array($database, ['easytax_uat', 'et_price_test'], true)
-            || $database !== config('database.connections.master_connection.database') || app()->isProduction())) {
-            $this->error('Use the isolated UAT catalogue for this release.');
+        if ($this->option('publish') && ! DeployServiceCatalogue::mayPublish($this->option('deploy-database'))) {
+            $this->error('Use the deployment script for the primary dashboard.');
 
             return self::FAILURE;
         }

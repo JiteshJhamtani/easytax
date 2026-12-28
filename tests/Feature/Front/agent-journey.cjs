@@ -40,6 +40,12 @@ async function main(){
     const browser=await chromium.launch({executablePath:env.AGENT_BROWSER_PATH});
     try{
         const page=await session(browser,'agent','/services');
+        await checkTools(page);
+        if (env.JOURNEY_CATALOGUE) {
+            await runCatalogue(browser, page);
+            process.stdout.write(JSON.stringify(results));
+            return;
+        }
         const admin=await session(browser,'admin','/admin/applications');
         const team=await session(browser,'team','/team/dashboard');
         await admin.goto(url+'/admin/settings/system-health');
@@ -47,14 +53,6 @@ async function main(){
         assert.match(await uploadCheck.innerText(),env.JOURNEY_LOW_LIMITS ?
             /File 128K .*POST 192K .*1 file per request.*128\.0 KiB/ : /File 20M .*POST 8M .*20 files per request.*1,024\.0 KiB/);
         assert.equal(await admin.locator('.health-row .Failed').count(),0);
-        for(const tool of ['balance-sheet','project-report']){
-            const link=page.locator('a.btn-buy[href*="/'+tool+'-generator"]');
-            const target=new URL(await link.getAttribute('href'));
-            assert.equal(target.searchParams.get('tool'),tool);
-            assert.equal(target.searchParams.get('price'),'500');
-            assert.equal(target.searchParams.get('agent_email'),'agent.'+env.JOURNEY_RUN+'@example.test');
-            assert.match(target.searchParams.get('sig'),/^[a-f0-9]{64}$/);
-        }
         await runCases(browser,page,admin,team);
         process.stdout.write(JSON.stringify(results));
     }finally{await browser.close();}
@@ -169,10 +167,8 @@ async function runCases(browser,page,admin,team){
             const expected={};
             const hashes={};
             await page.setViewportSize({width:['gstreg','mark','firm','nil'].includes(tag)?390:1440,height:910});
-            await page.goto(url+'/services');
-            const buy=page.locator('a.btn-buy[href$="/services/'+slug+'"]');
-            if(!await buy.count())await page.locator('a[href*="page=2"]:visible').first().click();
-            await buy.click();
+            await page.goto(url+'/services?q='+slug);
+            await page.locator('.service-tile a[href$="/services/'+slug+'"]').click();
             await page.waitForSelector('.agent-form');
             const before=partRequests;
             assert.equal(await page.getAttribute('.agent-form','data-chunk'),String(chunkBytes));
@@ -431,6 +427,138 @@ async function runCases(browser,page,admin,team){
             console.error(await current.locator('.upload-status:not(:empty)').allTextContents().catch(()=>[]));
             console.error(tag,stage,current.url(),error.message.slice(0,400),await current.locator('.alert-danger,.error').allTextContents().catch(()=>[]));
             await current.screenshot({path:dir+'/'+tag+'.png'}).catch(()=>{});
+        }
+    }
+    assert.deepEqual(failures,[]);
+    assert.deepEqual(errors,[]);
+}
+
+async function checkTools(page) {
+    await page.goto(url+'/services?type=tool');
+    for (const tool of ['balance-sheet','project-report']) {
+        const link=page.locator('.service-tile a[href$="/services/'+tool+'"]');
+        const result=await page.request.get(await link.getAttribute('href'), {
+            maxRedirects: 0, headers: {'x-journey':env.JOURNEY_TOKEN}
+        });
+        assert.equal(result.status(),302);
+        const target=new URL(result.headers().location);
+        assert.equal(target.origin,'https://easytax.live');
+        assert.equal(target.searchParams.get('tool'),tool);
+        assert.equal(target.searchParams.get('price'),'500');
+        assert.equal(target.searchParams.get('agent_email'),'agent.'+env.JOURNEY_RUN+'@example.test');
+        assert.match(target.searchParams.get('sig'),/^[a-f0-9]{64}$/);
+        console.error('handoff',tool);
+    }
+}
+
+async function runCatalogue(browser,first) {
+    const doc=await browser.newPage();
+    const forms=cases.slice(0,13).map(([tag,slug,due,changes])=>({slug,tag,due,fields:values(tag,changes),review:false}));
+    for(const [key,{review,answers}] of Object.entries(JSON.parse(env.JOURNEY_FORMS))) {
+        const special={
+            'copyright-filing':{category:'ordinary'}, 'design-protection':{applicant:'eligible',class_count:1},
+            'food-licence':{food_category:'service'},'shop-act':{shop_timing:'regular',employee_count:5},
+            'sole-proprietorship':{shop_scope:'none'}, 'huf-setup':{has_pan:'no',pan_mode:'deed'},
+            'roc-compliance':{entity:'single',capital:100000},'xbrl-filing':{status:'current',capital:100000}
+        };
+        forms.push({slug:'catalog-'+key,tag:key,review,fields:{
+            applicant_name:'Sample Textile Works',contact_person:'Nisha Saini',email:'qa@example.test',
+            contact_phone:'+919900000000',tan:'ABCD12345E',pan_number:'ABCDE1234F',gstin:'08ABCDE1234F1Z5',
+            ifsc_code:'SBIN0001234',account_number:'0012345678',address:'41 Sample Road Jaipur',
+            deduction_total:100,challan_total:100,...answers,...special[key]
+        }});
+    }
+    const failures=[];
+    let page=first;
+    for(const [index,{slug,tag,due,review,fields}] of forms.entries()) {
+        if(index && index%12===0) page=await session(browser,'agent'+(1+index/12),'/services');
+        if(env.JOURNEY_CASES!=='all'&&!env.JOURNEY_CASES.split(',').includes(tag))continue;
+        let stage='open';
+        try {
+            await page.setViewportSize({width:index%2?390:1440,height:910});
+            await page.goto(url+'/services/'+slug);
+            const form=page.locator('.agent-form');
+            await form.waitFor();
+            if (slug.startsWith('catalog-')) {
+                stage='reject malformed input before upload';
+                const accepted=[];
+                for (const [name,bad] of Object.entries({branch_count:'-1',contact_phone:'invalid',account_number:'abc',pan_number:'bad',ifsc_code:'bad',tan:'bad',gstin:'bad'})) {
+                    const field=form.locator('[name="'+name+'"]');
+                    if(!await field.count() || !await field.isVisible())continue;
+                    await field.fill(bad);
+                    if(await field.evaluate(el=>el.checkValidity()))accepted.push(name);
+                    await field.fill('');
+                }
+                assert.deepEqual(accepted,[]);
+            }
+            const keys=await form.locator('[name]:not([type=hidden]):not([type=file])').evaluateAll(all=>[...new Set(all.map(el=>el.name))]);
+            for(const key of keys) {
+                stage='fill '+key;
+                if(Object.hasOwn(fields,key)) {
+                    await input(page,key,String(fields[key]));
+                } else if(slug.startsWith('catalog-')) {
+                    const el=form.locator('[name="'+key+'"]').first();
+                    if(!await el.isVisible() || !await el.isEnabled())continue;
+                    const type=await el.evaluate(e=>e.type);
+                    if(type==='radio')await el.check();
+                    else if(type==='select-one')await el.selectOption({index:1});
+                    else if(type==='number')await el.fill(review?'2000000':'2');
+                    else if(type==='date')await el.fill('2026-01-10');
+                    else if(['text','textarea'].includes(type))await el.fill('Sample');
+                }
+            }
+            if(tag==='itr')await page.check('[name=applicant_authorization]');
+            if(tag==='gstreg')await page.check('[data-gst-consent] input[value=yes]');
+            let files=0;
+            for(const file of await form.locator('input[type=file]:visible:enabled').all()){
+                const key=(await file.getAttribute('name')).match(/\[([^\]]+)\]/)[1];
+                if(!slug.startsWith('catalog-') && !await file.evaluate(el=>el.required) && !['form_16','bill_doc_1','return_doc_1','pan','bank_statement'].includes(key))continue;
+                stage='attach '+key;
+                await file.setInputFiles(await sample(doc,key,await file.getAttribute('accept'),fields));
+                files++;
+            }
+            stage='validation';
+            assert.deepEqual(await form.locator(':invalid').evaluateAll(all=>all.map(el=>el.name+' '+el.validationMessage)),[]);
+            if(files)await page.waitForSelector('[data-upload-progress][data-state=complete]',{timeout:20000});
+            if (['catalog-iec-application','catalog-ngo-audit'].includes(slug)) {
+                stage='resume with documents';
+                const savedDraft=page.waitForResponse(res=>res.url().endsWith('/draft')&&res.status()===204);
+                await form.locator('[name=contact_person]').fill('Draft Client');
+                await savedDraft;
+                await page.reload();
+                await page.selectOption('.intake-resume select',{index:1});
+                await Promise.all([page.waitForNavigation(),page.click('.intake-resume button')]);
+                assert.equal(await form.locator('[name=contact_person]').inputValue(),'Draft Client');
+                assert.equal(await form.locator('[type=hidden][data-retained]:enabled').count(),files);
+            }
+            stage='checkout';
+            const submit=form.locator('.intake-submit>button');
+            await form.locator('.intake-submit>button:enabled').waitFor();
+            const paise=review?0:Math.round(Number(await page.textContent('#mobile-payable'))*100);
+            if(due)assert.equal(paise,due*100);
+            if(!review)assert(paise>0);
+            const saved=await form.evaluate(el=>{
+                const data=new FormData(el);
+                return Object.fromEntries(['applicant_name','contact_person','contact_phone','pan_number','firm_name','first_name','mobile','account_number','gstin','tan','email'].filter(k=>data.get(k)).map(k=>[k,data.get(k)]));
+            });
+            stage='apply';
+            await submit.click();
+            if(review)await page.waitForURL('**/agent/specialist-reviews');
+            else {
+                const payment=page.locator('#simulated-payment');
+                await payment.waitFor();
+                assert.equal(Number((await payment.textContent()).split(' ')[1]),paise);
+                stage='simulate payment';
+                await payment.click();
+                await page.waitForURL('**/payment/result**');
+            }
+            console.error('submitted',slug,paise,files);
+            results.push({slug,paise,files,review,values:saved});
+        } catch(error) {
+            const warning=await page.locator('.alert-danger, .text-danger:visible, [role=alert], .invalid-feedback:visible').allTextContents().catch(()=>[]);
+            const message=[slug,stage,error.message.slice(0,260),warning.join(' ').slice(0,240)].join(' ');
+            console.error('FAILED',message);
+            failures.push(message);
         }
     }
     assert.deepEqual(failures,[]);

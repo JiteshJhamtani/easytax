@@ -8,6 +8,16 @@ use Illuminate\Validation\ValidationException;
 
 class FormValidator
 {
+    /** Shared by browser constraints and server validation for the catalogue forms. */
+    public const CATALOGUE_PATTERNS = [
+        'account_number' => '[0-9]{5,30}',
+        'pan_number' => '[A-Za-z]{5}[0-9]{4}[A-Za-z]',
+        'tan' => '[A-Za-z]{4}[0-9]{5}[A-Za-z]',
+        'ifsc_code' => '[A-Za-z]{4}0[A-Za-z0-9]{6}',
+        'gstin' => '[0-9]{2}[A-Za-z0-9]{13}',
+        'contact_phone' => '\+?[0-9](?:[ \-]?[0-9]){7,14}',
+    ];
+
     public function validate(string $serviceSlug, array $input): array
     {
         $serviceConfig = config("service_forms.$serviceSlug");
@@ -83,16 +93,9 @@ class FormValidator
         }
 
         if (str_starts_with($serviceSlug, ServiceRateCard::PREFIX)) {
-            foreach ([
-                'account_number' => '/^[0-9]{5,30}$/D',
-                'pan_number' => '/^[A-Z]{5}[0-9]{4}[A-Z]$/iD',
-                'tan' => '/^[A-Z]{4}[0-9]{5}[A-Z]$/iD',
-                'ifsc_code' => '/^[A-Z]{4}0[A-Z0-9]{6}$/iD',
-                'gstin' => '/^[0-9]{2}[A-Z0-9]{13}$/iD',
-                'contact_phone' => '/^\+?[0-9](?:[ -]?[0-9]){7,14}$/D',
-            ] as $name => $pattern) {
+            foreach (self::CATALOGUE_PATTERNS as $name => $pattern) {
                 if (isset($rules[$name]) && $rules[$name] !== ['exclude']) {
-                    $rules[$name][] = 'regex:'.$pattern;
+                    $rules[$name][] = 'regex:/^'.$pattern.'$/D';
                 }
             }
         }

@@ -12,7 +12,9 @@ it('submits populated forms through the browser and checks the paid cases and re
     expect(realpath($dir))->toBe($dir)->and($dir)->toMatch('#^/tmp/et-person\.[a-zA-Z0-9]+$#D')
         ->and(config('database.connections.mysql.unix_socket'))->toBe($dir.'/db.sock')
         ->and(config('database.connections.mysql.database'))->toBe('et_price_test');
-    foreach (['jquery.dataTables.min.js', 'dataTables.bootstrap4.min.js', 'dataTables.bootstrap4.min.css'] as $asset) {
+    $catalogue = (bool) getenv('JOURNEY_CATALOGUE');
+    File::ensureDirectoryExists($dir.'/client', 0700);
+    foreach ($catalogue ? [] : ['jquery.dataTables.min.js', 'dataTables.bootstrap4.min.js', 'dataTables.bootstrap4.min.css'] as $asset) {
         expect(is_readable($dir.'/client/'.$asset))->toBeTrue('Cache DataTables 1.13.7 in the isolated client directory before running the offline browser.');
     }
     File::ensureDirectoryExists($dir.'/sessions', 0700);
@@ -22,6 +24,17 @@ it('submits populated forms through the browser and checks the paid cases and re
     fclose($socket);
     $env = ['APP_ENV' => 'testing', 'JOURNEY_CASES' => getenv('JOURNEY_CASES') ?: 'all', 'APP_URL' => 'http://'.$host, 'JOURNEY_RUN' => $run, 'JOURNEY_TOKEN' => Str::random(40),
         'JOURNEY_SECRET' => Str::random(26), 'APP_KEY' => 'base64:'.base64_encode(random_bytes(32))];
+    if ($catalogue) {
+        $env['JOURNEY_FORMS'] = json_encode(collect(config('service_previews'))->map(function (array $definition, string $slug): array {
+            if ($definition['review']) {
+                return ['review' => true];
+            }
+
+            return ['review' => false, 'answers' => ($definition['requires'] ?? []) + [
+                $definition['driver'] => array_key_first($definition['fees'] ?? []) ?? ($slug === 'food-licence' ? 100000 : 10),
+            ]];
+        }), JSON_THROW_ON_ERROR);
+    }
     $server = __DIR__.'/journey-server.php';
     $seed = new Process([PHP_BINARY, $server], base_path(), $env);
     $seed->mustRun();
@@ -62,6 +75,31 @@ it('submits populated forms through the browser and checks the paid cases and re
         expect($browser->isSuccessful())->toBeTrue(substr($browser->getErrorOutput(), -2400));
         $results = json_decode($browser->getOutput(), true, flags: JSON_THROW_ON_ERROR);
         expect($results)->not->toBeEmpty();
+        if ($catalogue) {
+            $submitted = Application::whereIn('agent_id', [$ids['AGENT'], $ids['AGENT2'], $ids['AGENT3'], $ids['AGENT4']])
+                ->with(['service', 'media'])->get();
+            $applications = $submitted->keyBy('service.slug');
+            expect($submitted)->toHaveCount(count($results))->and($applications)->toHaveCount(count($results));
+            if ($env['JOURNEY_CASES'] === 'all') {
+                expect($results)->toHaveCount(48)
+                    ->and(collect($results)->where('review', true))->toHaveCount(16);
+            }
+            foreach ($results as $row) {
+                $case = $applications->get($row['slug']);
+                expect($case)->not->toBeNull($row['slug'])
+                    ->and($case->media->count())->toBe($row['files'], $row['slug'])
+                    ->and((int) $case->expected_amount_paise)->toBe($row['paise'])
+                    ->and($case->payment_status->value)->toBe($row['review'] ? 'PENDING' : 'PAID');
+                if ($row['review']) {
+                    $this->assertDatabaseHas('specialist_reviews', ['application_id' => $case->id, 'status' => 'requested']);
+                }
+                foreach ($row['values'] as $field => $value) {
+                    expect((string) ($case->form_data[$field] ?? ''))->toBe($value, $row['slug'].' '.$field);
+                }
+            }
+
+            return;
+        }
         $applications = Application::where('agent_id', $ids['AGENT'])->with('service')->get()->keyBy('id');
         expect($applications)->toHaveCount(count($results));
         foreach ($results as $row) {

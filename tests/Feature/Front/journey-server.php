@@ -118,8 +118,17 @@ if (PHP_SAPI === 'cli') {
     if (DB::selectOne('SELECT @@datadir AS dir')->dir !== $dir.'/data/') {
         exit(3);
     }
-    foreach (['AGENT', 'TEAM', 'ADMIN'] as $role) {
-        $user = User::factory()->create(['role' => $role, 'name' => 'QA '.$role, 'email' => strtolower($role).'.'.getenv('JOURNEY_RUN').'@example.test', 'password' => bcrypt(getenv('JOURNEY_SECRET')), 'is_active' => true]);
+    $roles = ['AGENT', 'TEAM', 'ADMIN'];
+    if (getenv('JOURNEY_CATALOGUE')) {
+        foreach (['services:publish-standard', 'services:publish-specialists'] as $command) {
+            if (Artisan::call($command, ['--publish' => true]) !== 0) {
+                throw new RuntimeException(Artisan::output());
+            }
+        }
+        $roles = [...$roles, 'AGENT2', 'AGENT3', 'AGENT4'];
+    }
+    foreach ($roles as $role) {
+        $user = User::factory()->create(['role' => rtrim($role, '234'), 'name' => 'QA '.$role, 'email' => strtolower($role).'.'.getenv('JOURNEY_RUN').'@example.test', 'password' => bcrypt(getenv('JOURNEY_SECRET')), 'is_active' => true]);
         $ids[$role] = $user->id;
     }
     echo json_encode($ids);
