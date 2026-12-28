@@ -229,6 +229,9 @@
                                 $displayAmount = ($application->sub_agent_id && $application->sub_agent_amount !== null)
                                     ? max(0, (float) $application->sub_agent_amount - (float) ($application->sub_agent_commission ?? 0))
                                     : max(0, (float) $application->amount - (float) $application->commission_amount);
+                                if (str_starts_with($application->service?->slug ?? '', \App\Services\ServiceRateCard::PREFIX) && $application->expected_amount_paise !== null) {
+                                    $displayAmount = $application->expected_amount_paise / 100;
+                                }
                             @endphp
                             <span class="value amount">₹{{ number_format($displayAmount, 2) }}</span>
                         </div>

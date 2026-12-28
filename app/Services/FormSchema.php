@@ -93,7 +93,7 @@ class FormSchema
         $any = $mode === 'any';
         foreach ($conditions as $condition) {
             $value = $values[$condition['field']] ?? '';
-            $matched = is_scalar($value) && (empty($condition['values'])
+            $matched = isset($condition['minimum']) ? (is_numeric($value) && $value >= $condition['minimum']) : is_scalar($value) && (empty($condition['values'])
                 ? filled($value)
                 : in_array(trim((string) $value), $condition['values'], true));
             if ($matched === $any) {
@@ -195,7 +195,8 @@ class FormSchema
         ];
         foreach (['conditions', 'required_when'] as $group) {
             $common[$group] = 'sometimes|array|list|max:8';
-            $common[$group.'.*'] = 'array:field,values';
+            $common[$group.'.*'] = 'array:field,values,minimum';
+            $common[$group.'.*.minimum'] = 'sometimes|integer|min:0';
             $common[$group.'.*.field'] = 'required|string|max:80';
             $common[$group.'.*.values'] = 'present|array|list|max:100';
             $common[$group.'.*.values.*'] = 'required|string|max:255';

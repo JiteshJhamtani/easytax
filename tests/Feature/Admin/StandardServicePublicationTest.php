@@ -63,18 +63,18 @@ it('publishes the 19 standard services once with 57 professional fees and flat c
 
 it('uses member overrides before agency defaults and lets agents restore inheritance', function (): void {
     $this->artisan('services:publish-standard --publish')->assertSuccessful();
-    $this->actingAs($this->child)->postJson($this->quote, $this->answers)->assertOk()->assertJsonPath('payable', 84900);
+    $this->actingAs($this->child)->postJson($this->quote, $this->answers)->assertOk()->assertJsonPath('payable', 134900);
     $this->actingAs($this->root)->post($this->url, $this->payload)->assertSessionHasNoErrors()->assertSessionHas('success');
-    $this->actingAs($this->child)->get(route('services.show', $this->service))->assertOk()->assertSee('1,100');
-    $this->postJson($this->quote, $this->answers)->assertOk()->assertJsonPath('payable', 100000);
-    $this->postJson($this->quote, ['version' => 1, 'answers' => ['request' => 'port', 'existing' => 'no']])->assertOk()->assertJsonPath('payable', 219900);
+    $this->actingAs($this->child)->get(route('services.show', $this->service))->assertOk()->assertSee('Government / portal fee');
+    $this->postJson($this->quote, $this->answers)->assertOk()->assertJsonPath('payable', 150000);
+    $this->postJson($this->quote, ['version' => 1, 'answers' => ['request' => 'port', 'existing' => 'no']])->assertOk()->assertJsonPath('payable', 269900);
     $this->actingAs($this->root)->get(route('agent.team-pricing.index', ['sub_agent_id' => $this->child->id]))->assertOk()->assertSee('placeholder="1100.00"', false);
     $member = ['version' => 1, 'sub_agent_id' => $this->child->id, 'rates' => ['application' => ['fee' => '1000', 'commission' => '50']]];
     $this->post($this->url, $member)->assertSessionHasNoErrors();
-    $this->actingAs($this->child)->postJson($this->quote, $this->answers)->assertOk()->assertJsonPath('payable', 95000);
+    $this->actingAs($this->child)->postJson($this->quote, $this->answers)->assertOk()->assertJsonPath('payable', 145000);
     $member['rates']['application'] = ['fee' => null, 'commission' => null];
     $this->actingAs($this->root)->post($this->url, $member)->assertSessionHasNoErrors();
-    $this->actingAs($this->child)->postJson($this->quote, $this->answers)->assertOk()->assertJsonPath('payable', 100000);
+    $this->actingAs($this->child)->postJson($this->quote, $this->answers)->assertOk()->assertJsonPath('payable', 150000);
 });
 
 it('rejects unrelated members, invalid amounts, unknown tiers and stale revisions', function (): void {
@@ -93,12 +93,12 @@ it('locks in each parent margin at checkout and rejects stale prices', function 
     $this->actingAs($this->root)->post($this->url, $this->payload)->assertSessionHasNoErrors();
     $this->actingAs($this->child)->postJson($this->url, ['version' => 1, 'rates' => ['application' => ['fee' => 1099, 'commission' => 100]]])->assertUnprocessable();
     $this->post($this->url, ['version' => 1, 'rates' => ['application' => ['fee' => 1200, 'commission' => 100]]])->assertSessionHasNoErrors();
-    $this->actingAs($this->leaf)->postJson($this->quote, $this->answers)->assertOk()->assertJsonPath('payable', 110000);
-    $this->mock(RazorpayService::class)->shouldReceive('createOrder')->once()->with(Mockery::type('string'), 110000, Mockery::type('array'))
-        ->andReturn(['success' => true, 'order_id' => 'order_team_123', 'amount' => 110000, 'currency' => 'INR']);
+    $this->actingAs($this->leaf)->postJson($this->quote, $this->answers)->assertOk()->assertJsonPath('payable', 160000);
+    $this->mock(RazorpayService::class)->shouldReceive('createOrder')->once()->with(Mockery::type('string'), 160000, Mockery::type('array'))
+        ->andReturn(['success' => true, 'order_id' => 'order_team_123', 'amount' => 160000, 'currency' => 'INR']);
     $url = route('applications.store', $this->service);
-    $this->post($url, ['rate_fee' => '110000', 'rate_commission' => '10000'] + rateCardApplication())->assertSessionHasErrors('rate');
-    $this->post($url, ['rate_fee' => '120000', 'rate_commission' => '10000'] + rateCardApplication())->assertSessionHasNoErrors()->assertSessionHas('razorpay_order');
+    $this->post($url, ['rate_payable' => '160000', 'rate_fee' => '110000', 'rate_commission' => '10000'] + rateCardApplication())->assertSessionHasErrors('rate');
+    $this->post($url, ['rate_payable' => '160000', 'rate_fee' => '120000', 'rate_commission' => '10000'] + rateCardApplication())->assertSessionHasNoErrors()->assertSessionHas('razorpay_order');
     $case = Application::where('sub_agent_id', $this->leaf->id)->sole();
     expect($case->parent_margin)->toBe('251.00');
     $this->actingAs($this->root)->post($this->url, ['version' => 1, 'rates' => ['application' => ['fee' => null, 'commission' => null]]])->assertSessionHasNoErrors();
@@ -106,5 +106,5 @@ it('locks in each parent margin at checkout and rejects stale prices', function 
     ParentMarginRefundService::processMarginRefund($case);
     expect($case->marginLogs()->count())->toBe(2)
         ->and((float) $case->marginLogs()->where('parent_agent_id', $this->root->id)->value('margin_amount'))->toBe(151.0)
-        ->and((float) $case->marginLogs()->where('parent_agent_id',$this->child->id)->value('margin_amount'))->toBe(100.0);
+        ->and((float) $case->marginLogs()->where('parent_agent_id', $this->child->id)->value('margin_amount'))->toBe(100.0);
 });

@@ -1,327 +1,110 @@
-@extends('layouts.agent') 
+@extends('layouts.agent')
 
-@section('title', 'Service Catalog | EasyTax Agent Portal')
+@section('title', 'Services | EasyTax Agent Portal')
 
 @section('css')
-    <style>
-        /* ── THEME VARIABLES & RESET ── */
-        .content-body { 
-            padding: 0 !important; 
-            background-color: #F8F9FA !important; 
-        }
-        
-        .catalog-wrapper {
-            --brand-green: #1E9C5D;
-            --brand-green-hover: #157a48;
-            --brand-mint: #EDF7F4;
-            --brand-slate: #2E3D4E;
-            --text-dark: #333333;
-            --text-muted: #7a8799;
-            --border-color: #e8ecf0;
-            --card-shadow: 0 4px 20px rgba(0,0,0,0.03);
-            --card-shadow-hover: 0 12px 30px rgba(0,0,0,0.06);
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            min-height: 100vh;
-        }
-
-        .catalog-wrapper * { box-sizing: border-box; }
-
-        /* ── HERO SECTION (Mint Area) ── */
-        .cat-hero {
-            background-color: var(--brand-mint);
-            padding: 3rem 3rem 7rem; /* Deep padding for the overlap effect */
-            border-bottom: 1px solid #e2efe9;
-            text-align: center;
-        }
-
-        .cat-breadcrumbs {
-            font-size: 0.75rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            margin-bottom: 1rem;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            gap: 0.5rem;
-        }
-        .cat-breadcrumbs a { color: var(--brand-green); text-decoration: none; }
-        .cat-breadcrumbs span.sep { color: var(--text-muted); }
-        .cat-breadcrumbs span.current { color: var(--text-muted); }
-
-        .cat-hero h1 {
-            font-size: 2.2rem;
-            font-weight: 800;
-            color: var(--text-dark);
-            margin: 0 0 0.8rem;
-            letter-spacing: -0.02em;
-        }
-
-        .cat-hero p {
-            font-size: 1rem;
-            color: var(--text-muted);
-            margin: 0 auto;
-            max-width: 600px;
-            line-height: 1.6;
-        }
-
-        /* ── MAIN LAYOUT (Overlapping Grid) ── */
-        .cat-main {
-            max-width: 1200px;
-            margin: -4rem auto 3rem; /* Pulls content up over the mint background */
-            padding: 0 1.5rem;
-            position: relative;
-            z-index: 10;
-        }
-
-        .cat-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-            gap: 1.5rem;
-        }
-
-        /* ── SERVICE CARDS ── */
-        .cat-card {
-            background: #fff;
-            border-radius: 16px;
-            box-shadow: var(--card-shadow);
-            border: 1px solid var(--border-color);
-            display: flex;
-            flex-direction: column;
-            transition: transform 0.3s ease, box-shadow 0.3s ease;
-            height: 100%;
-        }
-
-        .cat-card:hover {
-            transform: translateY(-5px);
-            box-shadow: var(--card-shadow-hover);
-        }
-
-        .cat-card-body {
-            padding: 2rem 2rem 1.5rem;
-            flex-grow: 1;
-        }
-
-        .cat-icon {
-            width: 48px;
-            height: 48px;
-            background-color: var(--brand-mint);
-            color: var(--brand-green);
-            border-radius: 12px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin-bottom: 1.2rem;
-        }
-
-        .cat-title {
-            font-size: 1.2rem;
-            font-weight: 800;
-            color: var(--text-dark);
-            margin: 0 0 0.6rem;
-            line-height: 1.3;
-        }
-
-        .cat-desc {
-            font-size: 0.85rem;
-            color: var(--text-muted);
-            line-height: 1.6;
-            margin: 0;
-        }
-
-        /* ── CARD FOOTER (Price & Button) ── */
-        .cat-card-footer {
-            padding: 1.5rem 2rem;
-            border-top: 1px solid var(--border-color);
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            background-color: #fcfdfd; /* Very subtle off-white for the footer */
-            border-radius: 0 0 16px 16px;
-        }
-
-        .cat-price-label {
-            font-size: 0.65rem;
-            font-weight: 700;
-            color: var(--text-muted);
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            display: block;
-            margin-bottom: 0.2rem;
-        }
-
-        .cat-price-value {
-            font-size: 1.2rem;
-            font-weight: 800;
-            color: var(--text-dark);
-            line-height: 1;
-        }
-        
-        .cat-price-value.custom {
-            color: var(--brand-green);
-            font-size: 1.1rem;
-        }
-
-        .btn-buy {
-            background-color: var(--brand-green);
-            color: #fff;
-            font-weight: 700;
-            font-size: 0.85rem;
-            padding: 0.6rem 1.2rem;
-            border-radius: 8px;
-            text-decoration: none;
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            transition: all 0.2s ease;
-        }
-
-        .btn-buy:hover {
-            background-color: var(--brand-green-hover);
-            color: #fff;
-            text-decoration: none;
-            transform: translateY(-1px);
-            box-shadow: 0 4px 12px rgba(30,156,93,0.2);
-        }
-
-        /* ── EMPTY STATE ── */
-        .cat-empty {
-            background: #fff;
-            border-radius: 16px;
-            box-shadow: var(--card-shadow);
-            border: 1px solid var(--border-color);
-            padding: 4rem 2rem;
-            text-align: center;
-            max-width: 600px;
-            margin: 0 auto;
-        }
-
-        .cat-empty-icon {
-            color: var(--text-muted);
-            margin-bottom: 1.5rem;
-            opacity: 0.5;
-        }
-
-        .cat-empty h3 {
-            font-size: 1.3rem;
-            font-weight: 800;
-            color: var(--text-dark);
-            margin: 0 0 0.5rem;
-        }
-
-        .cat-empty p {
-            font-size: 0.9rem;
-            color: var(--text-muted);
-            line-height: 1.6;
-            margin: 0;
-        }
-
-        /* ── PAGINATION ── */
-        .cat-pagination {
-            margin-top: 3rem;
-            display: flex;
-            justify-content: center;
-        }
-
-        /* Responsive Tweaks */
-        @media (max-width: 768px) {
-            .cat-hero { padding: 2rem 1.5rem 5rem; }
-            .cat-main { margin-top: -3rem; padding: 0 1rem; }
-            .cat-hero h1 { font-size: 1.8rem; }
-            .cat-card-body { padding: 1.5rem 1.5rem 1rem; }
-            .cat-card-footer { padding: 1.2rem 1.5rem; }
-            .cat-grid { grid-template-columns: 1fr; }
-        }
-    </style>
+    <link rel="stylesheet" href="{{ asset('assets/css/service-catalogue.css') }}?v={{ filemtime(public_path('assets/css/service-catalogue.css')) }}">
 @endsection
 
 @section('content')
-<div class="catalog-wrapper">
-   
-    {{-- ── HERO SECTION ── --}}
-    <header class="cat-hero">
-        <div class="cat-breadcrumbs">
-            <a href="{{ url('/') }}">Home</a>
-            <span class="sep">/</span>
-            <span class="current">Services</span>
-        </div>
-        <h1>Service Catalog</h1>
-        @if($newCount || $onlyNew)
-            <p>{{ $services->total() }} {{ $onlyNew ? 'new' : 'available' }} services</p>
-            <a class="btn btn-outline-success mt-3" href="{{ $onlyNew ? route('services.index') : route('services.index', ['catalogue' => 'new']) }}">
-                {{ $onlyNew ? 'Show all services' : "View new services ($newCount)" }}
-            </a>
-        @else
-            <p>Explore our comprehensive suite of financial, compliance, and tax solutions designed for rapid processing through our agent network.</p>
+@php
+    use App\Services\ServiceCatalogue;
+@endphp
+<div class="catalogue">
+    <header class="catalogue-header">
+        <h1>Services</h1>
+        @if(! $onlyNew)
+            <details class="catalogue-shortcuts">
+                <summary><i class="fas fa-bolt" aria-hidden="true"></i> Filing shortcuts <i class="fas fa-chevron-down" aria-hidden="true"></i></summary>
+                <div class="catalogue-menu">
+                    <div class="row pt-3">
+                        <div class="col-md-5">
+                            <h2 class="h6">Choose a company type</h2>
+                            @foreach(['private-limited-company-registration'=>'Private limited company','llp-registration'=>'Limited liability partnership','opc-registration'=>'One person company'] as $slug=>$name)
+                                @if(isset($shortcuts[$slug]))<a class="d-block py-1" href="{{ route('services.show',$slug) }}">{{ $name }}</a>@endif
+                            @endforeach
+                            @if(in_array('foreign-company',$specialists,true))
+                                <a class="d-block py-1" href="{{ route('services.show','catalog-foreign-company') }}">Foreign company review</a>
+                            @endif
+                        </div>
+                        <div class="col-md-7">
+                            <h2 class="h6">Assisted returns</h2>
+                            @if(isset($shortcuts['itr-filing']))
+                                @foreach(ServiceCatalogue::INCOME_PATHS as $key=>[$name])
+                                    <a class="catalogue-path" href="{{ route('services.show',['slug'=>'itr-filing','income'=>$key]) }}">{{ $name }}</a>
+                                @endforeach
+                            @endif
+                            @if(isset($shortcuts['gst-return-filing']))
+                                <p>Solopreneurs can also <a href="{{ route('services.show','gst-return-filing') }}">file GST separately</a>.</p>
+                            @endif
+                            @if(in_array('tax-audit',$specialists,true))
+                                <p>Need a separate audit? <a href="{{ route('services.show','catalog-tax-audit') }}">Request a tax audit</a></p>
+                            @endif
+                            <a href="https://easytax.live/services/file-itr-yourself-diy" target="_blank" rel="noopener noreferrer">File ITR yourself</a>
+                            · <a href="https://easytax.live/services/upload-form-16" target="_blank" rel="noopener noreferrer">Upload Form 16 on EasyTax</a>
+                        </div>
+                    </div>
+                </div>
+            </details>
+        @endif
+        @if($specialists)
+            <a href="{{ route('agent.reviews.index') }}"><i class="fas fa-inbox" aria-hidden="true"></i> Specialist quotes</a>
         @endif
     </header>
 
-
-    {{-- ── MAIN CONTENT ── --}}
-    <div class="cat-main">
-        @if ($services->count())
-            <div class="cat-grid">
-                @foreach ($services as $service)
-                    <article class="cat-card">
-                        <div class="cat-card-body">
-                            <div class="cat-icon">
-                                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
-                                    <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path>
-                                </svg>
-                            </div>
-                            <h2 class="cat-title">{{ $service->name }}</h2>
-                            <p class="cat-desc">
-                                {{ \Illuminate\Support\Str::limit($service->description, 140) }}
-                            </p>
-                        </div>
-
-                        <div class="cat-card-footer">
-                            <div class="cat-price-block">
-                                @if ($service->price > 0)
-                                    <span class="cat-price-label">{{ $service->has_tiers ? 'Professional fee from' : 'Processing Fee' }}</span>
-                                    <div class="cat-price-value">{{ money($service->price) }}</div>
-                                @else
-                                    <span class="cat-price-label">Fee Structure</span>
-                                    <div class="cat-price-value custom">Custom Quote</div>
-                                @endif
-                            </div>
-
-                            @php
-                                $isLiveTool = in_array($service->slug, ['balance-sheet', 'project-report', 'balance_sheet', 'project_report']);
-                                $toolSlug = str_replace('_', '-', $service->slug);
-                                $buyUrl = $isLiveTool
-                                    ? \App\Services\EasyTaxToolBridge::buildSignedUrl($toolSlug)
-                                    : route('services.show', $service->slug);
-                            @endphp
-
-                            <a href="{{ $buyUrl }}" class="btn-buy" {{ $isLiveTool ? 'target="_blank"' : '' }}>
-                                Buy Now
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M5 12h14M12 5l7 7-7 7"/>
-                                </svg>
-                            </a>
-                        </div>
-                    </article>
+    <form id="service-search" role="search" action="{{ route('services.index') }}" method="get">
+        @if($onlyNew)<input type="hidden" name="catalogue" value="new">@endif
+        <div class="catalogue-controls">
+            <label class="catalogue-query">
+                <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+                <input type="text" name="q" maxlength="100" autocomplete="off" enterkeyhint="search"
+                       aria-label="Search services by name or need" aria-controls="service-results" aria-keyshortcuts="/"
+                       value="{{ $filters['q'] ?? '' }}" placeholder="Search by name, keyword or need">
+                <kbd aria-hidden="true">/</kbd>
+            </label>
+            @foreach(['type' => ['Service type', 'All types', ServiceCatalogue::TYPES], 'fee' => ['Starting fee', 'Any fee', ServiceCatalogue::FEES]] as $field => [$label, $default, $options])
+                <label class="catalogue-select">
+                    <span>{{ $label }}</span>
+                    <select name="{{ $field }}" aria-controls="service-results">
+                        <option value="">{{ $default }}</option>
+                        @foreach($options as $key => $option)
+                            <option value="{{ $key }}" @selected(($filters[$field] ?? '') === $key)>{{ $option }}</option>
+                        @endforeach
+                    </select>
+                    <i class="fas fa-chevron-down" aria-hidden="true"></i>
+                </label>
+            @endforeach
+        </div>
+        <fieldset class="catalogue-categories">
+            <legend class="sr-only">Service category</legend>
+            @foreach(['' => ['All', 'border-all']] + ServiceCatalogue::CATEGORIES as $key => [$name, $icon])
+                <label>
+                    <input class="sr-only" type="radio" name="category" value="{{ $key }}" aria-controls="service-results" @checked(($filters['category'] ?? '') === $key)>
+                    <span><i class="fas fa-{{ $icon }}" aria-hidden="true"></i>{{ $name }}</span>
+                </label>
+            @endforeach
+        </fieldset>
+    </form>
+    <p id="service-error" role="alert" hidden>Couldn’t update the results. <a href="{{ route('services.index', $filters) }}">Reload services</a></p>
+    <div class="catalogue-list">
+        <label class="catalogue-sort">
+            <i class="fas fa-arrow-down-wide-short" aria-hidden="true"></i>
+            <span class="sr-only">Sort by</span>
+            <select name="sort" form="service-search" aria-controls="service-results">
+                <option value="">Relevance</option>
+                @foreach(ServiceCatalogue::SORTS as $key => $name)
+                    <option value="{{ $key }}" @selected(($filters['sort'] ?? '') === $key)>{{ $name }}</option>
                 @endforeach
-            </div>
-
-            <div class="cat-pagination">
-                {{ $services->links() }}
-            </div>
-        @else
-            <div class="cat-empty">
-                <div class="cat-empty-icon">
-                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                        <line x1="9" y1="3" x2="9" y2="21"></line>
-                    </svg>
-                </div>
-                <h3>Catalog Updating</h3>
-                <p>We are currently updating our service offerings for the 2024-2025 financial year. Please check back shortly or contact agent support.</p>
-            </div>
-        @endif
+            </select>
+        </label>
+        <div id="service-status" class="sr-only" role="status"></div>
+        <div id="service-results" aria-busy="false" tabindex="-1">
+            @include('front.pages.services.results')
+        </div>
     </div>
-    
 </div>
+@endsection
+
+@section('js')
+    <script src="{{ asset('assets/js/service-catalogue.js') }}?v={{ filemtime(public_path('assets/js/service-catalogue.js')) }}"></script>
 @endsection

@@ -23,6 +23,7 @@ use App\Services\ParentMarginRefundService;
 use App\Services\RazorpayService;
 use App\Services\ServiceCoupon;
 use App\Services\ServiceRateCard;
+use App\Services\SpecialistReview;
 use App\Services\SubAgentPricingService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -56,6 +57,9 @@ class ApplicationController extends Controller
         abort_if(in_array(str_replace('_', '-', $service->slug), ['project-report', 'balance-sheet'], true), 404);
 
         $draftId = $request->validate(['draft_id' => 'nullable|uuid'])['draft_id'] ?? null;
+        if (($request->attributes->get('rate_card')['review'] ?? false) || $request->input('rate_key') === '__specialist_request') {
+            $request->validate(['draft_id' => 'required|uuid']);
+        }
         if (! $draftId) {
             abort_if($request->filled('reuse'), 422);
             $validated = $validator->validate($service->slug, $request->all());
@@ -138,6 +142,10 @@ class ApplicationController extends Controller
             \App\Helpers\ApplicationLogger::log($application->id, 'application_created');
         }
 
+        if ($request->attributes->get('rate_card')['review'] ?? false) {
+            return to_route('agent.reviews.index')->with('success', 'Request received. Review the quote here before paying.');
+        }
+
         // Create Razorpay order
         $receiptId = 'APP_'.$application->id.'_'.time();
         $razorpay = app(RazorpayService::class);
@@ -212,9 +220,30 @@ class ApplicationController extends Controller
         $card = $request->attributes->get('rate_card');
         $snapshot = null;
         $couponBonus = $coupon?->bonus_amount ?? 0;
-        if ($card) {
+        $review = $card['review'] ?? false;
+        if ($card && ! $review && $request->input('rate_key') === '__specialist_request') {
+            if ((string) $card['version'] !== $request->input('rate_version') || ! SpecialistReview::enabled()) {
+                throw ValidationException::withMessages(['rate' => 'Rates changed. Reload the form to see current fees.']);
+            }
+            try {
+                app(ServiceRateCard::class)->quote($card, $validated, $request->user());
+            } catch (ValidationException $error) {
+                if (! isset($error->errors()['rate'])) {
+                    throw $error;
+                }
+                $review = true;
+                $card['review'] = true;
+                $request->attributes->set('rate_card', $card);
+            }
+            if (! $review) {
+                throw ValidationException::withMessages(['rate' => 'The selected rate changed. Review the updated fee before submitting.']);
+            }
+        }
+        if ($review) {
+            $finalPrice = $commission = 0;
+        } elseif ($card) {
             $snapshot = app(ServiceRateCard::class)->quote($card, $validated, $request->user());
-            if ($request->input('rate_key') !== $snapshot['key'] || (string) $snapshot['version'] !== $request->input('rate_version')) {
+            if ((string) $snapshot['payable'] !== $request->input('rate_payable') || $request->input('rate_key') !== $snapshot['key'] || (string) $snapshot['version'] !== $request->input('rate_version')) {
                 throw ValidationException::withMessages(['rate' => 'The selected rate changed. Review the updated fee before submitting.']);
             }
             if ($request->user()->isSubAgent() && ($request->input('rate_fee') !== (string) $snapshot['fee']
@@ -241,7 +270,9 @@ class ApplicationController extends Controller
         $companyMinimumAmount = null;
         $parentMargin = 0.0;
 
-        if ($snapshot) {
+        if ($review) {
+            $amountToPay = $companyMinimumAmount = 0;
+        } elseif ($snapshot) {
             $amountToPay = $snapshot['payable'] / 100;
             $companyMinimumAmount = $snapshot['minimum'] / 100;
             $parentMargin = $snapshot['margin'] / 100;
@@ -307,6 +338,9 @@ class ApplicationController extends Controller
                 }
             }
             $case = Application::create($attributes);
+            if ($card['review'] ?? false) {
+                SpecialistReview::open($case, $card);
+            }
             if ($snapshot) {
                 DB::table('application_rate_snapshots')->insert([
                     'application_id' => $case->id,
@@ -595,6 +629,14 @@ class ApplicationController extends Controller
             abort(403);
         }
 
+        $review = false;
+        if (str_starts_with($application->service?->slug ?? '', ServiceRateCard::PREFIX)) {
+            $review = DB::table('application_rate_snapshots')->where('application_id', $application->id)->where('quote->review', true)->exists();
+            $receipt = $review ? app(ServiceRateCard::class)->snapshot($application->id) : [];
+            if ($this->expectedPaise($application) < 100 || ($review && (! isset($receipt['accepted_at']) || $receipt['payable'] !== $this->expectedPaise($application)))) {
+                return back()->with('error', 'Accept the specialist quote before payment.');
+            }
+        }
         if ($application->status === ApplicationStatus::CANCELLED) {
             return back()->with('error', 'Payment is unavailable for a cancelled application.');
         }
@@ -610,15 +652,25 @@ class ApplicationController extends Controller
         // A payment on the previous order may have succeeded after the browser gave
         // up (late webhook, slow UPI) — recover it instead of charging again.
         // Never recover a payment if the application was marked REFUNDED.
-        if ($application->payment_reference
-            && $application->payment_status !== PaymentStatus::REFUNDED
-            && $razorpay->fetchOrderStatus($application->payment_reference) === 'paid') {
+        $previous = $application->payment_reference && $application->payment_status !== PaymentStatus::REFUNDED
+            ? $razorpay->fetchOrderStatus($application->payment_reference) : null;
+        if ($previous === 'paid') {
             $this->markApplicationPaid($application, 'Payment recovered from previous order during retry', 'payment_success_retry_check');
 
             return back()->with('success', 'Your earlier payment was successful — no need to pay again.');
         }
 
         $amountPaise = $this->expectedPaise($application);
+        if ($review && $application->payment_reference) {
+            if (! in_array($previous, ['created', 'attempted'], true)) {
+                return back()->with('error', 'Unable to confirm the previous payment. Please check again before paying.');
+            }
+
+            return back()->with('razorpay_order', [
+                'order_id' => $application->payment_reference, 'amount' => $amountPaise, 'currency' => 'INR',
+                'application_id' => $application->id, 'key_id' => config('razorpay.key_id'),
+            ]);
+        }
         $receiptId = 'APP_'.$application->id.'_RETRY_'.time();
         $retryNotes = array_filter([
             'application_id' => (string) $application->id,
@@ -792,6 +844,28 @@ class ApplicationController extends Controller
             if ($application) {
                 DB::transaction(function () use ($application, $data, $event, $refundId, $paymentId) {
                     $lockedApplication = Application::where('id', $application->id)->lockForUpdate()->first();
+
+                    if (str_starts_with($lockedApplication->service?->slug ?? '', ServiceRateCard::PREFIX)) {
+                        if ($lockedApplication->payment_status === PaymentStatus::REFUNDED) {
+                            return;
+                        }
+                        $payment = $data['payload']['payment']['entity'] ?? [];
+                        $refund = $data['payload']['refund']['entity'] ?? [];
+                        $refunded = $payment['amount_refunded'] ?? $refund['amount'] ?? null;
+                        if ($event === 'refund.created' || ($payment['refund_status'] ?? null) === 'partial'
+                            || $refunded !== $this->expectedPaise($lockedApplication)) {
+                            PaymentLog::firstOrCreate([
+                                'application_id' => $lockedApplication->id,
+                                'transaction_id' => $refundId ?? $paymentId ?? $lockedApplication->payment_reference,
+                                'event' => $event,
+                            ], [
+                                'status' => $event === 'refund.created' ? 'pending' : 'review',
+                                'payload' => $data,
+                            ]);
+
+                            return;
+                        }
+                    }
 
                     $lockedApplication->update([
                         'payment_status' => PaymentStatus::REFUNDED,

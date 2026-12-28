@@ -12,7 +12,7 @@ class ServiceRateCard
 {
     public const PREFIX = 'catalog-';
 
-    public function __construct(private ServicePreview $preview, private ServiceTeamRates $teams) {}
+    public function __construct(private ServicePreview $preview, private ServiceTeamRates $teams, private GovernmentFees $charges) {}
 
     /** @return array<string, array<string, mixed>> */
     public function defaults(string $slug): array
@@ -35,7 +35,8 @@ class ServiceRateCard
         $available = Schema::hasTable('service_rate_cards');
         $record = $available ? DB::table('service_rate_cards')->where('slug', $slug)->first() : null;
         $rows = $this->defaults($slug);
-        foreach (json_decode($record->draft ?? '[]', true, flags: JSON_THROW_ON_ERROR) as $key => $values) {
+        $draft = json_decode($record->draft ?? '[]', true, flags: JSON_THROW_ON_ERROR);
+        foreach ($draft as $key => $values) {
             if (isset($rows[$key])) {
                 $rows[$key] = $values + $rows[$key];
             }
@@ -46,6 +47,7 @@ class ServiceRateCard
             'rates' => $rows,
             'published' => json_decode($record->published ?? 'null', true, flags: JSON_THROW_ON_ERROR),
             'available' => $available,
+            'official' => ($draft['_official'] ?? []) + $this->charges->defaults($slug),
         ];
     }
 
@@ -72,7 +74,9 @@ class ServiceRateCard
                 return;
             }
             $rows = $this->normalise($slug, $data['rates']);
-            $changes['draft'] = json_encode($rows, JSON_THROW_ON_ERROR);
+            $draft = json_decode($record->draft ?? '[]', true, flags: JSON_THROW_ON_ERROR);
+            $official = ($data['official'] ?? $draft['_official'] ?? []) + $this->charges->defaults($slug);
+            $changes['draft'] = json_encode($rows + ['_official' => $official], JSON_THROW_ON_ERROR);
             if ($publish) {
                 $serviceSlug = self::PREFIX.$slug;
                 $service = Service::where('slug', $serviceSlug)->lockForUpdate()->first();
@@ -92,7 +96,7 @@ class ServiceRateCard
                 $changes['service_id'] = $service->id;
                 $changes['published'] = json_encode([
                     'version' => $changes['revision'], 'approved_by' => $admin?->id, 'source' => $admin ? 'admin' : 'standard-service-command', 'approved_at' => now()->toIso8601String(),
-                    'slug' => $slug, 'rates' => $rows, 'definition' => $this->withRates($definition, $rows),
+                    'slug' => $slug, 'official' => $official, 'rates' => $rows, 'definition' => $this->withRates($definition, $rows),
                     'schema' => $this->preview->schema($slug),
                 ], JSON_THROW_ON_ERROR);
             }
@@ -185,7 +189,7 @@ class ServiceRateCard
         return DB::table('service_rate_cards')->whereNotNull('published')
             ->when($slug !== null, fn ($query) => $query->where('slug', $slug))
             ->pluck('published', 'service_id')
-            ->map(static fn (string $json): array => json_decode($json, true, flags: JSON_THROW_ON_ERROR))->all();
+            ->map(fn (string $json): array => $this->charges->prepare(json_decode($json, true, flags: JSON_THROW_ON_ERROR), $this->preview))->all();
     }
 
     /**
@@ -205,10 +209,12 @@ class ServiceRateCard
         $fee = $resolved['fee'];
         $commission = $resolved['commission'];
         $minimum = $row['fee_paise'] - $row['commission_paise'];
+        $charges = $this->charges->calculate($card, $result['key'], $answers);
+        $total = $fee + $charges['government'] + $charges['portal_tax'];
 
         return [
             'slug' => $card['slug'], 'version' => $card['version'], 'key' => $result['key'], 'reason' => $result['reason'],
-            'fee' => $fee, 'commission' => $commission, 'payable' => $fee - $commission,
+            ...$charges, 'fee' => $fee, 'total' => $total, 'commission' => $commission, 'payable' => $total - $commission,
             'base' => $row['fee_paise'], 'base_commission' => $row['commission_paise'],
             'minimum' => $minimum, 'margin' => $fee - $commission - $minimum,
             'margins' => $resolved['margins'], 'parent_id' => $sub ? $agent->effectiveParentId() : null,

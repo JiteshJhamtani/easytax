@@ -8,6 +8,7 @@ use App\Models\Application;
 use App\Models\Service;
 use App\Models\User;
 use App\Services\EasyTaxToolBridge;
+use App\Services\ServiceRateCard;
 use App\Services\SessionResolver;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -646,7 +647,10 @@ class ApplicationController extends Controller
     {
         $application->load(['service', 'agent', 'subAgent', 'marginLog', 'media']);
 
-        return view('admin.applications.show', compact('application'));
+        $receipt = str_starts_with($application->service?->slug ?? '', ServiceRateCard::PREFIX)
+            ? app(ServiceRateCard::class)->snapshot($application->id) : null;
+
+        return view('admin.applications.show', compact('application', 'receipt'));
     }
 
     public function updateStatus(Request $request, Application $application)
@@ -866,6 +870,13 @@ class ApplicationController extends Controller
         $request->validate([
             'payment_status' => 'required|string|in:REFUNDED',
         ]);
+
+        if (str_starts_with($application->service?->slug ?? '', ServiceRateCard::PREFIX)) {
+            $quote = app(ServiceRateCard::class)->snapshot($application->id);
+            if (($quote['government'] ?? 0) + ($quote['portal_tax'] ?? 0) > 0) {
+                $request->validate(['filing_charge_reconciled' => 'accepted']);
+            }
+        }
 
         $application->update(['payment_status' => $request->payment_status]);
 

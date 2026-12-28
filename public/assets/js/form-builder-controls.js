@@ -76,9 +76,9 @@ function readBuilderConditions(row) {
 function previewServiceForm(panel,schema) {
     panel.hidden = false;
     const heading = document.createElement('h3');
-    heading.textContent = 'Interactive field preview';
+    const titleText = 'Interactive field preview';
     const note = document.createElement('p');
-    note.textContent = 'Try visibility and required rules here. Files stay on this device. Service-specific checks run in the agent form.';
+    const noteText = 'Try visibility and required rules here. Files stay on this device. Service-specific checks run in the agent form.';
     const language = builderSelect({en:'English',hi:'हिन्दी'},'en','Preview language');
     panel.replaceChildren(heading,note,language);
     const inputs = new Map();
@@ -120,6 +120,10 @@ function previewServiceForm(panel,schema) {
     }
     const update = () => {
         const hi = language.value === 'hi';
+        panel.lang = language.value;
+        heading.textContent = hi ? hindiLabel(titleText) : titleText;
+        note.textContent = hi ? hindiLabel(noteText) : noteText;
+        language.setAttribute('aria-label', hi ? 'पूर्वावलोकन की भाषा' : 'Preview language');
         for(const {title,section} of headings) title.textContent = hi ? section.label_hi || hindiLabel(section.label) : section.label;
         for (const {field,group,input,caption,help} of bindings) {
             const {visible,required} = evaluateFormItem(field,key=>inputs.get(key)?.value);
@@ -129,14 +133,18 @@ function previewServiceForm(panel,schema) {
             }
             group.hidden = input.disabled = !visible;
             input.required = visible && required;
-            caption.textContent = (hi ? field.label_hi || hindiLabel(field.label) : field.label)+(required?' *':'');
-            help.textContent = (hi && field.help_hi || field.help || '')+(field.mimes?' '+field.max_files+' × '+field.max_mb+' MB · '+field.mimes.join(', '):'');
+            const label = hi ? field.label_hi || hindiLabel(field.label) : field.label;
+            caption.textContent = label+(required?' *':'');
+            if (input.options) input.setAttribute('aria-label', label);
+            if (field.placeholder) input.placeholder = hi ? hindiLabel(field.placeholder) : field.placeholder;
+            help.textContent = (hi ? field.help_hi || hindiLabel(field.help || '') : field.help || '')+(field.mimes?' '+field.max_files+' × '+field.max_mb+' MB · '+field.mimes.join(', '):'');
         }
         for(const {title} of headings) title.hidden = !title.nextElementSibling.querySelector('label:not([hidden])');
     };
     panel.onchange = panel.oninput = update;
     update();
     panel.scrollIntoView({block:'start'});
+    return language;
 }
 
 function addRepeatControls(collect, render) {

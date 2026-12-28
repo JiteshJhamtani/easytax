@@ -6,7 +6,9 @@ use App\Enums\ApplicationStatus;
 use App\Enums\PaymentStatus;
 use App\Models\Application;
 use App\Models\Service;
+use App\Services\ServicePreview;
 use App\Services\ServiceRateCard;
+use App\Services\SpecialistReview;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -31,7 +33,13 @@ class ResolveServiceRateCard
             abort_unless((int) ($case->sub_agent_id ?? $case->agent_id) === $request->user()->id, 403);
             $card = $this->cards->snapshot($case->id);
         } else {
-            $published = $this->cards->published($key);
+            if (isset(SpecialistReview::definitions()[$key])) {
+                $id = array_search($key, SpecialistReview::enabled(), true);
+                abort_if(! $id || $request->routeIs('services.quote'), 404);
+                $published = [$id => ['slug' => $key, 'review' => true, 'schema' => app(ServicePreview::class)->schema($key)]];
+            } else {
+                $published = $this->cards->published($key);
+            }
             $card = reset($published);
             abort_unless($card, 404);
             $service = Service::whereKey(array_key_first($published))->where('slug', $slug)->where('active', false)->firstOrFail();

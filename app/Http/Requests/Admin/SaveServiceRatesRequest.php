@@ -28,6 +28,11 @@ class SaveServiceRatesRequest extends FormRequest
         $required = $this->input('operation') === 'publish' ? 'required' : 'nullable';
         $rules['approved'] = 'accepted_if:operation,publish';
         $rules['rates'] = ['required', 'array:'.implode(',', array_keys($rows)), 'size:'.count($rows)];
+        $fees = config('government_fees.'.$this->route('slug').'.rates', []);
+        $rules['official'] = $fees ? ['sometimes', 'array:'.implode(',', array_keys($fees)), 'size:'.count($fees)] : ['prohibited'];
+        foreach ($fees as $code => $fee) {
+            $rules["official.$code"] = ['required_with:official', 'decimal:0,2', 'min:0', 'max:999999'];
+        }
         foreach ($rows as $key => $row) {
             $prefix = "rates.$key";
             $rules[$prefix] = ['required', 'array:fee,type,commission,through'];

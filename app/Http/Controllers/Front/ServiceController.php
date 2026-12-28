@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Front;
 use App\Enums\ApplicationStatus;
 use App\FormEngine\Form;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ServiceCatalogueRequest;
 use App\Http\Requests\ServiceQuoteRequest;
 use App\Models\Application;
 use App\Models\Gift;
@@ -14,46 +15,39 @@ use App\Services\AgentFormDrafts;
 use App\Services\ClientIdentity;
 use App\Services\EasyTaxToolBridge;
 use App\Services\GiftPeriodResolver;
+use App\Services\ServiceCatalogue;
 use App\Services\ServiceRateCard;
-use App\Services\ServiceTeamRates;
 use App\Services\SessionResolver;
+use App\Services\SpecialistReview;
 use App\Services\SubAgentPricingService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ServiceController extends Controller
 {
-    public function index(Request $request, ServiceRateCard $cards, ServiceTeamRates $teams)
+    public function index(ServiceCatalogueRequest $request, ServiceRateCard $cards, ServiceCatalogue $catalogue): Response
     {
-        $published = $cards->published();
-        $onlyNew = $request->query('catalogue') === 'new';
-        $newCount = count($published);
-        $services = Service::query()
-            ->when(! $onlyNew, fn (Builder $query) => $query->where('active', true))
-            ->orWhereIn('id', array_keys($published))
-            ->orderBy('sort_order', 'asc') // Sorts by your custom numbers first (0, 1, 2...)
-            ->orderBy('name', 'asc')       // If numbers are the same, sorts alphabetically
-            ->paginate(12)->appends($request->only('catalogue'));
-
-        $currentUser = Auth::user();
-        if ($currentUser && $currentUser->isSubAgent()) {
-            SubAgentPricingService::applySubAgentPricingToCollection(
-                $services->getCollection()->reject(fn (Service $service): bool => isset($published[$service->id])),
-                $currentUser
-            );
+        $filters = array_filter($request->validated(), fn (?string $value): bool => $value !== null && $value !== '');
+        if (($filters['type'] ?? null) === 'quote') {
+            unset($filters['fee']);
         }
-        $startingFees = $teams->startingFees(array_intersect_key($published, array_flip($services->getCollection()->modelKeys())), $currentUser);
-        foreach ($services as $service) {
-            if (isset($published[$service->id])) {
-                $service->price = $startingFees[$service->id];
-                $service->has_tiers = true;
-            }
-        }
+        $onlyNew = isset($filters['catalogue']);
+        $specialists = SpecialistReview::enabled();
+        $services = $catalogue->page($cards->published(), $specialists, $request->user(), $filters);
+        $partial = $request->header('X-Service-Results') === '1';
+        $shortcuts = $partial || $onlyNew ? [] : Service::where('active', true)->whereIn('slug', [
+            'private-limited-company-registration', 'llp-registration', 'opc-registration', 'itr-filing', 'gst-return-filing',
+        ])->pluck('name', 'slug')->all();
 
-        return view('front.pages.services.index', compact('services', 'onlyNew', 'newCount'));
+        return response()->view($partial ? 'front.pages.services.results' : 'front.pages.services.index',
+            compact('services', 'onlyNew', 'filters', 'shortcuts', 'specialists'))
+            ->header('Vary', 'X-Service-Results')
+            ->header('Cache-Control', 'private, no-store');
     }
 
     private function ownApplications(Service $service): Builder
@@ -114,9 +108,17 @@ class ServiceController extends Controller
 
     public function quote(ServiceQuoteRequest $request, ServiceRateCard $cards): JsonResponse
     {
-        $quote = $cards->quote($request->attributes->get('rate_card'), $request->validated('answers'), $request->user());
+        try {
+            $quote = $cards->quote($request->attributes->get('rate_card'), $request->validated('answers'), $request->user());
+        } catch (ValidationException $error) {
+            if (! isset($error->errors()['rate']) || ! SpecialistReview::enabled()) {
+                throw $error;
+            }
 
-        return response()->json(collect($quote)->only(['version', 'key', 'reason', 'fee', 'commission', 'payable']));
+            return response()->json(['message' => $error->getMessage(), 'errors' => $error->errors(), 'review_available' => true], 422);
+        }
+
+        return response()->json(collect($quote)->only(['version', 'key', 'reason', 'fee', 'government', 'portal_tax', 'charge_label', 'total', 'commission', 'payable']));
     }
 
     public function show(Request $request, ServiceRateCard $cards, string $slug)
@@ -131,6 +133,13 @@ class ServiceController extends Controller
             return redirect()->away(EasyTaxToolBridge::buildSignedUrl($tool));
         }
 
+        if ($slug === 'itr-filing' && $request->filled('income') && ! $request->session()->hasOldInput()) {
+            $path = ServiceCatalogue::INCOME_PATHS[$request->string('income')->toString()] ?? null;
+            if ($path && $path[1]) {
+                $request->attributes->set('income_suggestion', $path[1]);
+            }
+        }
+
         $form = Form::fromService($service);
 
         $currentUser = Auth::user();
@@ -138,7 +147,7 @@ class ServiceController extends Controller
         $agentMinimum = 0.0;
 
         if ($card) {
-            $service->price = $cards->startingFee($card, $currentUser);
+            $service->price = ($card['review'] ?? false) ? 0 : $cards->startingFee($card, $currentUser);
             $companyMinimum = $amountToPay = $commissionAmount = 0;
         } elseif ($currentUser && $currentUser->isSubAgent()) {
             $pricing = SubAgentPricingService::resolveForSubAgent($service, $currentUser);

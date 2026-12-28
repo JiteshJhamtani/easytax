@@ -58,7 +58,7 @@ function rateCardApplication(): array
         'applicant_name' => 'Example exporter', 'contact_person' => 'Example', 'contact_phone' => '+91 9900000000',
         'request' => 'application', 'existing' => 'no', 'entity' => 'Company', 'pan_number' => 'ABCDE1234F',
         'address' => 'Jaipur', 'signatory' => 'Example', 'bank' => 'Example bank', 'ifsc_code' => 'ABCD0123456',
-        'branch_count' => 0, 'draft_id' => (string) Str::uuid(),
+        'account_number' => '0012345678', 'account_holder' => 'Example exporter', 'branch_count' => 0, 'draft_id' => (string) Str::uuid(),
         'documents' => [
             'constitution' => [UploadedFile::fake()->create('constitution.pdf', 50)],
             'address_proof' => [UploadedFile::fake()->create('proof.pdf', 50)],

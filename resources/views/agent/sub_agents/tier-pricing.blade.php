@@ -1,7 +1,7 @@
 @if($tierForms)
     <section class="card-box p-4 mb-4">
         <h2 class="h5">Tiered services</h2>
-        <p class="text-muted">Set each package separately for {{ $selectedSubAgentId ? 'the selected member' : 'your agency' }}. Leave both fields blank to inherit the amounts shown in grey. Individual rates take priority over agency defaults. Review your rates whenever EasyTax publishes a new revision.</p>
+        <p class="text-muted">Set professional fees only. The system adds government charges at checkout without changing your margin. Set each package separately for {{ $selectedSubAgentId ? 'the selected member' : 'your agency' }}. Leave both fields blank to inherit the amounts shown in grey. Individual rates take priority over agency defaults. Review your rates whenever EasyTax publishes a new revision.</p>
         @if($errors->any())
             <div class="alert alert-danger" role="alert">{{ $errors->first() }}</div>
         @endif

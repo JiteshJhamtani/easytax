@@ -17,7 +17,7 @@
             @foreach ($field->options as $value => $label)
                 <div class="custom-control">
                     <input type="radio" id="{{ $field->name }}_{{ $value }}" name="{{ $field->name }}" value="{{ $value }}"
-                        @checked((string) old($field->name) === (string) $value) @required($field->required)>
+                        @checked((string) old($field->name, request()->attributes->get('income_suggestion') === $field->name ? 'yes' : null) === (string) $value) @required($field->required)>
                     <label for="{{ $field->name }}_{{ $value }}">{{ $label }}{{ match ($label) { 'Yes' => ' (हाँ)', 'No' => ' (नहीं)', 'Not sure' => ' (पता नहीं)', default => '' } }}</label>
                 </div>
             @endforeach

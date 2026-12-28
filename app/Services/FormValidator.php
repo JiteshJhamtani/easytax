@@ -84,6 +84,7 @@ class FormValidator
 
         if (str_starts_with($serviceSlug, ServiceRateCard::PREFIX)) {
             foreach ([
+                'account_number' => '/^[0-9]{5,30}$/D',
                 'pan_number' => '/^[A-Z]{5}[0-9]{4}[A-Z]$/iD',
                 'tan' => '/^[A-Z]{4}[0-9]{5}[A-Z]$/iD',
                 'ifsc_code' => '/^[A-Z]{4}0[A-Z0-9]{6}$/iD',
@@ -193,6 +194,10 @@ class FormValidator
 
         $data = Validator::make($input, $rules, $messages)->validate();
         unset($data['documents']);
+
+        if ($serviceSlug === 'catalog-tds-statements' && (int) round($data['deduction_total'] * 100) !== (int) round($data['challan_total'] * 100) && blank($data['allocation_note'] ?? null)) {
+            throw ValidationException::withMessages(['allocation_note' => 'Explain the difference between deductions and challan allocations.']);
+        }
 
         if ($serviceSlug === 'gst-annual-package') {
             $data['turnover'] = (int) $data['monthly_bill_count'] >= ApplicationPricing::HIGHER_BILL_BAND

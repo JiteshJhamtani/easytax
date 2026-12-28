@@ -8,12 +8,14 @@ function initAgentIntake(form) {
         const phone = fields.namedItem(consent.dataset.gstConsent);
         const showRecipient = () => {
             const digits = (phone?.value || '').replace(/\D/g, '');
-            consent.querySelector('[data-gst-number]').textContent = digits.length >= 10 ? ' to •••• ' + digits.slice(-4) : '';
+            consent.querySelector('[data-gst-number]').textContent = digits.length >= 10
+                ? (hindi() ? ' •••• ' + digits.slice(-4) + ' पर' : ' to •••• ' + digits.slice(-4)) : '';
         };
         phone?.addEventListener('input', () => {
             consent.querySelectorAll('input').forEach(choice => choice.checked = false);
             showRecipient();
         });
+        language.addEventListener('change', showRecipient);
         showRecipient();
     }
     initDocumentUploads(form, hindi);
@@ -253,23 +255,25 @@ function initAgentIntake(form) {
                             fields.reuse_consent.required=!!proofPanel.querySelector('[data-key]:checked');
                         };
                         input.addEventListener('change',()=>{if(box.isConnected){box.checked=false;box.onchange();}});
-                        label.append(box,' Reuse verified '+key.replaceAll('_',' '));
+                        const proof = input.dataset.englishLabel || input.getAttribute('aria-label') || key.replaceAll('_',' ');
+                        label.append(box, ' ', intakeText('Reuse verified ' + proof, hindi()));
                         proofPanel.append(label);
                     }
                     if(proofPanel.children.length){
                         const label=document.createElement('label');
                         label.className='intake-choice';
-                        label.innerHTML='<input type="checkbox" name="reuse_consent" value="1"> I have permission to reuse these identity documents.';
+                        label.innerHTML='<input type="checkbox" name="reuse_consent" value="1"> ';
+                        label.append(intakeText('I have permission to reuse these identity documents.', hindi()));
                         proofPanel.append(label);
                         proofPanel.hidden=false;
                     }
                 }
                 reuse.hidden = true;
-                status.textContent = hindi() ? 'भरी गई जानकारी जाँचें।' : 'Check the autofilled details before submitting.';
+                status.replaceChildren(intakeText('Check the autofilled details before submitting.', hindi()));
                 form.dispatchEvent(new Event('change'));
             } catch {
                 if (!controller.signal.aborted) {
-                    status.textContent = hindi() ? 'कृपया दोबारा प्रयास करें या स्वयं भरें।' : 'Try again or enter details manually.';
+                    status.replaceChildren(intakeText('Try again or enter details manually.', hindi()));
                 }
             } finally {
                 if (!controller.signal.aborted) reuse.disabled = false;
@@ -333,7 +337,11 @@ function initAgentIntake(form) {
             if(label) label.parentElement.dataset.customLanguage='1';
             if (label?.nodeType === Node.TEXT_NODE) {
                 const english=label.textContent;
-                language.addEventListener('change',()=>label.textContent=hindi()?rule.label_hi:english);
+                const file = group.querySelector('input[type=file]');
+                language.addEventListener('change', () => {
+                    label.textContent = hindi() ? rule.label_hi : english;
+                    if (file) file.setAttribute('aria-label', label.textContent.trim());
+                });
             }
         }
         if (rule.width) group.dataset.width = rule.width;
@@ -393,7 +401,7 @@ function initAgentIntake(form) {
         const input = event.target;
         if (input.type !== 'file') return;
         const group = input.closest('.form-group');
-        group.querySelector('.upload-box span').textContent = [...input.files].map(file=>file.name).join(', ') || (hindi() ? 'फ़ाइल चुनें' : 'Choose file');
+        group.querySelector('.upload-box span').replaceChildren([...input.files].map(file=>file.name).join(', ') || intakeText('Choose file', hindi()));
         group.querySelector('.clear-upload').hidden = !input.files.length;
         const limit = Number(input.dataset.maxFile || form.dataset.maxFile);
         const warning = hindi() ? 'फ़ाइल का अधिकतम आकार ' : 'Maximum file size is ';
@@ -506,6 +514,12 @@ function initAgentIntake(form) {
     form.querySelector('.error')?.scrollIntoView({block: 'center'});
 }
 
+function intakeText(english, hindi) {
+    const node = document.createTextNode(hindi ? hindiLabel(english) : english);
+    node.english = english;
+    return node;
+}
+
 function translateIntake(page, hindi) {
     page.lang = hindi ? 'hi' : 'en';
     for(const heading of page.querySelectorAll('[data-heading-hi]')) {
@@ -515,7 +529,7 @@ function translateIntake(page, hindi) {
     const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
         const node = walker.currentNode;
-        if (node.parentElement.closest('script,style,#intake-language,.lookup-status,.error,.gm-card__label,.gm-track-area,.gm-chips,.gm-hint,#applied-promo-name,textarea,[data-custom-language],#client-filter + ul')) continue;
+        if (node.parentElement.closest('script,style,#intake-language,.lookup-status,[data-rate-status],#charge-label,.gm-card__label,.gm-track-area,.gm-chips,.gm-hint,#applied-promo-name,textarea,[data-custom-language],#client-filter + ul')) continue;
         if (node.parentElement.matches('.upload-box span')) {
             const input=node.parentElement.nextElementSibling;
             if(input.files.length || input.dataset.retained) continue;
@@ -526,6 +540,11 @@ function translateIntake(page, hindi) {
         if (translated === key) continue;
         node.english = original;
         node.textContent = hindi ? original.replace(original.trim(), translated) : original;
+    }
+    for (const input of page.querySelectorAll('[aria-label]')) {
+        if (input.closest('.form-group')?.querySelector('label[data-custom-language]')) continue;
+        input.dataset.englishLabel ??= input.getAttribute('aria-label');
+        input.setAttribute('aria-label', hindi ? hindiLabel(input.dataset.englishLabel) : input.dataset.englishLabel);
     }
     for (const input of page.querySelectorAll('[placeholder]')) {
         input.dataset.english ??= input.placeholder;
@@ -556,10 +575,9 @@ function initDraftSaving(form, hindi, track) {
                 body: JSON.stringify({draft_id:form.elements.draft_id.value,values})
             });
             if(response.status!==204) throw new Error();
-            status.textContent = hindi() ? 'विवरण 7 दिन के लिए सहेजे गए। हर फ़ाइल का अपलोड जाँचें। पासवर्ड शामिल नहीं हैं।'
-                : 'Details saved for 7 days. Check each file’s upload status. Passwords are excluded.';
+            status.replaceChildren(intakeText('Details saved for 7 days. Check each file’s upload status. Passwords are excluded.', hindi()));
         } catch {
-            status.textContent = hindi() ? 'फ़ॉर्म सहेजा नहीं गया।' : 'Unable to save draft. Keep this page open.';
+            status.replaceChildren(intakeText('Unable to save draft. Keep this page open.', hindi()));
         } finally {
             saving = false;
             if (pending) {
@@ -595,31 +613,64 @@ function initServiceQuote(form, panel) {
         return field;
     };
     const key = hidden('rate_key');
+    const payable = hidden('rate_payable');
     const fee = hidden('rate_fee');
     const commission = hidden('rate_commission');
     const version = hidden('rate_version', panel.dataset.version);
+    const language = document.getElementById('intake-language');
+    const charge = document.getElementById('charge-label');
+    const includedFees = document.getElementById('included-fees');
+    const review = form.querySelector('[data-review-action]');
+    function changeAction(needsReview) {
+        review.hidden = !needsReview;
+        for (const part of submit.querySelectorAll('[data-pay-action]')) part.hidden = needsReview;
+    }
+    let message, currentQuote;
+    function renderStatus() {
+        const label = text => language.value === 'hi' ? hindiLabel(text) : text;
+        charge.textContent = currentQuote?.government ? label(currentQuote.charge_label) : '';
+        status.textContent = currentQuote
+            ? [label(currentQuote.reason), label('Pay once') + ' ₹' + (currentQuote.payable / 100).toFixed(2)].join(' · ')
+            : label(message);
+    }
+    function setStatus(text, quote = null) {
+        message = text;
+        currentQuote = quote;
+        renderStatus();
+    }
+    language.addEventListener('change', renderStatus);
     const display = quote => {
+        payable.value = quote?.payable ?? '';
+        includedFees.hidden = !quote?.government && !quote?.portal_tax;
+        if (includedFees.hidden) includedFees.querySelector('details').open = false;
+        document.getElementById('government-row').hidden = !quote?.government;
+        document.getElementById('portal-tax-row').hidden = !quote?.portal_tax;
         for (const [id, field] of Object.entries({
-            'calc-total': 'fee', 'calc-comm': 'commission', 'calc-deduct': 'payable', 'mobile-payable': 'payable',
+            'calc-professional': 'fee', 'calc-government': 'government', 'calc-portal-tax': 'portal_tax',
+            'calc-total': 'total', 'calc-comm': 'commission', 'calc-deduct': 'payable', 'mobile-payable': 'payable',
         })) {
             document.getElementById(id).textContent = quote ? (quote[field] / 100).toFixed(2) : '—';
         }
     };
-    const read = () => Object.fromEntries(names.map(name => [name, form.elements.namedItem(name)?.value || '']));
+    const read = () => Object.fromEntries(names
+        .filter(name => !form.elements.namedItem(name)?.disabled)
+        .map(name => [name, form.elements.namedItem(name)?.value || '']));
     let timer, pending, confirmed;
     function update() {
         clearTimeout(timer);
         pending?.abort();
         key.value = '';
+        commission.value = fee.value = '';
+        changeAction(false);
         submit.disabled = true;
         retry.hidden = true;
         display(null);
         const answers = read();
         if (Object.values(answers).includes('')) {
-            status.textContent = 'Waiting for the remaining scope answers.';
+            setStatus('Waiting for the remaining scope answers.');
             return;
         }
-        status.textContent = 'Checking fee…';
+        setStatus('Checking fee…');
         const request = new AbortController();
         pending = request;
         timer = setTimeout(async () => {
@@ -635,27 +686,35 @@ function initServiceQuote(form, panel) {
                 const data = await response.json();
                 if (request.signal.aborted) return;
                 if (response.status === 422) {
-                    status.textContent = data.message;
+                    if (data.review_available === true) {
+                        confirmed = JSON.stringify(answers);
+                        key.value = '__specialist_request';
+                        changeAction(true);
+                        submit.disabled = false;
+                    }
+                    setStatus(data.message);
                     return;
                 }
-                if (!response.ok || !data.key || String(data.version) !== version.value) throw new Error();
+                if (!response.ok || !data.key || String(data.version) !== version.value
+                    || !['payable','total','fee','commission','government','portal_tax'].every(k => Number.isSafeInteger(data[k]))
+                    || data.total !== data.fee + data.government + data.portal_tax || data.payable !== data.total - data.commission) throw new Error();
                 confirmed = JSON.stringify(answers);
                 key.value = data.key;
                 fee.value = data.fee;
                 commission.value = data.commission;
                 display(data);
-                status.textContent = data.reason + ' · Payable ₹' + (data.payable / 100).toFixed(2);
+                setStatus('', data);
                 submit.disabled = false;
             } catch {
                 if (request.signal.aborted) return;
-                status.textContent = 'Unable to confirm the fee. Check your connection and retry.';
+                setStatus('Unable to confirm the fee. Check your connection and retry.');
                 retry.hidden = false;
             }
         }, 200);
     }
     for (const event of ['change', 'input']) {
         form.addEventListener(event, e => {
-            if (names.includes(e.target.name)) update();
+            if (names.includes(e.target.name) && (!key.value || JSON.stringify(read()) !== confirmed)) update();
         });
     }
     form.addEventListener('submit', event => {

@@ -52,6 +52,10 @@
     .gst-options { width: 100%; }
     .gst-options label { flex: auto; justify-content: center; padding: 9px 6px; }
 }
+.intake #rate-info { padding: 16px 20px; border-left: 4px solid #148054; }
+.intake #rate-info p { margin: 6px 0; font-size: 14px; line-height: 1.5; }
+.intake #rate-info [data-rate-status] { color: #095838; font-weight: 650; }
+.intake #charge-label { font-weight: 400; line-height: 1.4; margin-top: 4px; }
 .intake-rewards { padding: 0; border-radius: 12px; }
 .intake-rewards summary { cursor: pointer; padding: 12px 20px; color: #10653b; font-weight: 700; }
 .intake-rewards #gm-root { padding: 18px 36px; overflow-x: auto; }
@@ -133,7 +137,9 @@
 .intake #fee-summary :is(th,td) { padding: 8px 14px; border: 1px solid #dfe7ed; }
 .intake #fee-summary th { font-weight: 650; }
 .intake #fee-summary td { text-align: right; white-space: nowrap; }
-.intake #fee-summary tr:last-child { color: #08643c; background: #e1f6e7; font-weight: 800; }
+.intake #included-fees { margin-top: 12px; }
+.intake #included-fees summary { color: #10653b; cursor: pointer; font-weight: 650; padding: 6px 0; }
+.intake #fee-summary > table tr:last-child { color: #08643c; background: #e1f6e7; font-weight: 800; }
 .intake-promo { margin-top: 12px; }
 .intake .schema-section:not(:has(.form-group:not([hidden]))),
 .intake [hidden] { display: none !important; }

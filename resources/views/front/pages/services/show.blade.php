@@ -79,17 +79,23 @@
                 <ul>@foreach($clients as $client)<li>{{ $client }}</li>@endforeach</ul>
             </details>
         @endif
-        @if ($card ?? null)
+        @if ($card['review'] ?? false)
+            <section class="intake-rewards" id="fee-summary">
+                <strong>Specialist review</strong>
+                <p>Submit the details and documents now. Review the work, fees and commission before accepting and paying once.</p>
+            </section>
+        @elseif ($card ?? null)
             <section class="intake-rewards" id="rate-info" data-url="{{ route('services.quote', $service->slug) }}"
                 data-fields="{{ json_encode(array_keys($card['definition']['pricing'])) }}" data-version="{{ $card['version'] }}">
-                <strong>Professional fees from ₹{{ number_format($service->price, 2) }}</strong>
-                <p>Government charges are separate. Complete Work requested to confirm the fee and commission.</p>
+                <strong>One payment for the selected work</strong>
+                <p>Choose the work you need to see the total fee and your commission. Tax liabilities, penalties and future renewals are outside this payment.</p>
                 <span role="status" data-rate-status></span>
                 <button type="button" class="intake-button" data-rate-retry hidden>Retry pricing</button>
             </section>
         @endif
         {!! $form->render() !!}
 
+        @unless($card['review'] ?? false)
         <section class="form-section" id="fee-summary" tabindex="-1">
             <h3><i class="fas fa-coins"></i> Fee summary</h3>
             <strong>{{ $service->name }}</strong>
@@ -104,6 +110,21 @@
                     <tr><th>Total Payable Now</th><td>₹<span id="calc-deduct">{{ ($card ?? null) ? '—' : number_format($amountToPay, 2) }}</span></td></tr>
                 </tbody>
             </table>
+            @if($card ?? null)
+                <div id="included-fees" hidden>
+                    <details>
+                        <summary>What’s included in the total fee?</summary>
+                        <table>
+                            <tbody>
+                                <tr><th scope="row">Professional fee</th><td>₹<span id="calc-professional">—</span></td></tr>
+                                <tr id="government-row" hidden><th scope="row">Government / portal fee <small class="d-block" id="charge-label"></small></th><td>₹<span id="calc-government">—</span></td></tr>
+                                <tr id="portal-tax-row" hidden><th scope="row">Portal GST</th><td>₹<span id="calc-portal-tax">—</span></td></tr>
+                            </tbody>
+                        </table>
+                    </details>
+                    <small>By submitting, you authorise EasyTax to pay the included filing charges on the applicant’s behalf.</small>
+                </div>
+            @endif
             @if (in_array($service->slug, ['itr-filing', 'gst-return-filing', 'gst-registration', 'gst-annual-package'], true))
                 <div class="intake-promo">
                     <input id="promo-code-input" class="form-control text-uppercase" placeholder="Enter promo code" aria-label="Promo code">
@@ -112,6 +133,7 @@
                 <small id="promo-message" aria-live="polite"></small>
             @endif
         </section>
+        @endunless
     </div>
 </div>
 @endsection
@@ -218,7 +240,7 @@
                         if (!active && field.type === 'file') {
                             field.setCustomValidity('');
                             const group = field.closest('.form-group');
-                            group.querySelector('.upload-box span').textContent = document.getElementById('intake-language').value === 'hi' ? 'फ़ाइल चुनें' : 'Choose file';
+                            group.querySelector('.upload-box span').replaceChildren(intakeText('Choose file', document.getElementById('intake-language').value === 'hi'));
                             group.querySelector('.clear-upload').hidden = true;
                         }
                     }

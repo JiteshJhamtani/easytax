@@ -37,6 +37,10 @@
 @stop
 
 @section('content')
+    @if(in_array(strtoupper(auth()->user()->role), ['ADMIN','SUPER_ADMIN'], true))
+        @include('components.form.specialist-status')
+        @include('components.form.service-receipt', ['itemized'=>true])
+    @endif
     @include('components.form.case-documents', ['scope'=>'admin'])
     @if(session('success'))
         <div class="alert alert-success alert-dismissible fade show font-weight-bold shadow-sm mb-4" role="alert" style="border-radius: 8px;">
@@ -80,8 +84,8 @@
                                 <i class="fas fa-wallet fa-lg"></i>
                             </div>
                             <div>
-                                <h6 class="text-muted text-uppercase text-xs font-weight-bold mb-1">Total Amount</h6>
-                                <h4 class="mb-0 font-weight-bold text-dark">₹{{ number_format($application->amount ?? 0, 2) }}</h4>
+                                <h6 class="text-muted text-uppercase text-xs font-weight-bold mb-1">{{ isset($receipt['government']) ? 'Professional fee' : 'Total Amount' }}</h6>
+                                <h4 class="mb-0 font-weight-bold text-dark">{{ ($receipt['review'] ?? false) && !isset($receipt['accepted_at']) ? 'By quote' : '₹'.number_format($application->amount ?? 0, 2) }}</h4>
                             </div>
                         </div>
                     </div>
@@ -743,6 +747,10 @@
                             @csrf
                             @method('PATCH')
                             <input type="hidden" name="payment_status" value="REFUNDED">
+                            @if(($receipt['government'] ?? 0) + ($receipt['portal_tax'] ?? 0) > 0)
+                                <label><input type="checkbox" name="filing_charge_reconciled" value="1" required>
+                                    I verified the ₹{{ number_format(($receipt['government'] + $receipt['portal_tax'])/100,2) }} filing charge was unused or recovered and the full payment was refunded. If already remitted and unrecovered, reconcile it before marking a full refund.</label>
+                            @endif
                             <button type="button" onclick="openRefundModal()"
                                 class="btn btn-outline-danger btn-block py-2 d-flex justify-content-center align-items-center font-weight-bold transition-hover">
                                 <i class="fas fa-undo-alt mr-2"></i> Process Refund
@@ -1097,7 +1105,7 @@
 
 @section('js')
     <script>
-        function openRefundModal()  { document.getElementById('customRefundModal').style.display = 'flex'; }
+        function openRefundModal()  { if (!document.getElementById('refundApplicationForm').reportValidity()) return; document.getElementById('customRefundModal').style.display = 'flex'; }
         function closeRefundModal() { document.getElementById('customRefundModal').style.display = 'none'; }
         function submitRefundForm() {
             event.target.disabled = true;

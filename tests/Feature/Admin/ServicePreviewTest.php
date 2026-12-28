@@ -55,7 +55,7 @@ it('validates the IEC pilot documents only when the related work is requested', 
         'applicant_name' => 'Example exporter', 'contact_person' => 'Example', 'contact_phone' => '+91 9900000000',
         'request' => 'application', 'existing' => 'no', 'entity' => 'Company', 'pan_number' => 'ABCDE1234F',
         'address' => 'Jaipur', 'signatory' => 'Example', 'bank' => 'Example bank', 'ifsc_code' => 'ABCD0123456',
-        'branch_count' => 0, 'port' => 'Stale value', 'gstin' => 'Stale value',
+        'account_number' => '0012345678', 'account_holder' => 'Example exporter', 'branch_count' => 0, 'port' => 'Stale value', 'gstin' => 'Stale value',
         'documents' => [
             'constitution' => [UploadedFile::fake()->create('constitution.pdf', 50)],
             'address_proof' => [UploadedFile::fake()->create('proof.pdf', 50)],
@@ -141,7 +141,7 @@ it('rejects unrecognised or invalid pricing answers', function (array $answers):
 it('shows conditional documents and recalculates without transmitting contact or upload data', function (): void {
     $this->actingAs($this->admin);
     $pages = [];
-    foreach (['iec-application', 'tds-statements', 'section-8-closure'] as $slug) {
+    foreach (array_keys(config('service_previews')) as $slug) {
         $pages[$slug] = $this->get(route('admin.services.preview', $slug))->assertOk()->getContent();
     }
     $process = new Process(['node', __DIR__.'/service-preview.cjs'], base_path());

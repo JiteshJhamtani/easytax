@@ -14,7 +14,7 @@
     <details class="rate-editor" @if($errors->any()) open @endif>
         <summary>Fees and commissions · Draft {{ $editor['revision'] }} · {{ $editor['published'] ? 'Published revision '.$editor['published']['version'] : 'Unpublished' }}</summary>
         @if ($editor['published'])
-            <h2 class="h6 mt-3">Current checkout amounts after commission</h2>
+            <h2 class="h6 mt-3">Professional fees after commission, before filing charges</h2>
             <ul>
                 @foreach ($editor['published']['rates'] as $rate)
                     <li>{{ $rate['label'] }} · Agent ₹{{ number_format(($rate['fee_paise'] - $rate['commission_paise']) / 100, 2) }}</li>
@@ -25,6 +25,19 @@
             @csrf
             <input type="hidden" name="revision" value="{{ $editor['revision'] }}">
             <p>Enter professional fees in rupees. Agents manage their own team rates under Team Pricing. Publishing a new revision resets team overrides for this service. Coupons are unavailable for these services.</p>
+            @if($editor['official'])
+                <fieldset>
+                    <legend>Government and portal charges</legend>
+                    <p>These pass through at cost. Check the <a href="{{ config("government_fees.$slug.source") }}" target="_blank" rel="noopener noreferrer">fee schedule</a> before changing amounts. The preview estimates professional fees only.</p>
+                    <div class="rate-fields">
+                        @foreach($editor['official'] as $code => $value)
+                            <label>{{ config("government_fees.$slug.rates.$code.0") }} (₹)
+                                <input class="form-control" name="official[{{ $code }}]" type="number" step="0.01" min="0" required value="{{ $value }}">
+                            </label>
+                        @endforeach
+                    </div>
+                </fieldset>
+            @endif
             @foreach ($editor['rates'] as $key => $row)
                 <fieldset>
                     <legend>{{ $row['label'] }}</legend>

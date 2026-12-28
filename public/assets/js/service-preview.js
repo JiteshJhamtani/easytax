@@ -5,8 +5,26 @@
     const amount = document.getElementById('preview-fee');
     const reason = document.getElementById('preview-reason');
     const locationBeforePreview = window.scrollY;
-    previewServiceForm(panel, schema);
+    const language = previewServiceForm(panel, schema);
     window.scrollTo(0, locationBeforePreview);
+
+    const unit = amount.previousElementSibling;
+    const unitText = unit.textContent;
+    let feeText = amount.textContent.trim();
+    let reasonText = reason.textContent;
+    function renderEstimate() {
+        const hi = language.value === 'hi';
+        amount.parentElement.lang = language.value;
+        unit.textContent = hi ? hindiLabel(unitText) : unitText;
+        amount.textContent = hi ? hindiLabel(feeText).replace(/^From (₹.+)$/, '$1 से शुरू').replace(/^Provisional /, 'अनुमानित ') : feeText;
+        reason.textContent = hi ? reasonText.split(' · ').map(hindiLabel).join(' · ') : reasonText;
+    }
+    function showEstimate(fee, description = '') {
+        feeText = fee;
+        reasonText = description;
+        renderEstimate();
+    }
+    language.addEventListener('change', renderEstimate);
 
     document.getElementById('preview-switch').addEventListener('change', event => {
         window.location.assign(event.target.value);
@@ -25,8 +43,7 @@
             if (control.disabled) continue;
             answers[field.name] = control.value;
         }
-        amount.textContent = 'Updating…';
-        reason.textContent = '';
+        showEstimate('Updating…');
         const request = new AbortController();
         pending = request;
         timer = setTimeout(async () => {
@@ -44,18 +61,15 @@
                 const result = await response.json();
                 if (request.signal.aborted) return;
                 if (!response.ok) {
-                    amount.textContent = 'Estimate unavailable';
-                    reason.textContent = response.status === 422 ? result.message : 'Refresh the preview and retry.';
+                    showEstimate('Estimate unavailable', response.status === 422 ? result.message : 'Refresh the preview and retry.');
                     return;
                 }
                 const prefix = {from: 'From ', provisional: 'Provisional ', estimate: ''};
-                amount.textContent = result.fee === null ? 'Review required' :
-                    prefix[result.status] + '₹' + result.fee.toLocaleString('en-IN');
-                reason.textContent = result.reason;
+                showEstimate(result.fee === null ? 'Review required' :
+                    prefix[result.status] + '₹' + result.fee.toLocaleString('en-IN'), result.reason);
             } catch {
                 if (request.signal.aborted) return;
-                amount.textContent = 'Estimate unavailable';
-                reason.textContent = 'Check your connection and edit the answer to retry.';
+                showEstimate('Estimate unavailable', 'Check your connection and edit the answer to retry.');
             }
         }, 180);
     };

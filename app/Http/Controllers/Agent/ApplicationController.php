@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Notifications\ApplicationCancelledNotification;
 use App\Services\AgentLineageService;
 use App\Services\EasyTaxToolBridge;
+use App\Services\ServiceRateCard;
 use App\Services\SessionResolver;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -564,7 +565,10 @@ class ApplicationController extends Controller
         $application->load(['service', 'media']);
         $application->setRelation('media', $application->media->reject(fn (Media $file): bool => filled($file->getCustomProperty('superseded_by'))));
 
-        return view('agent.applications.show', compact('application'));
+        $receipt = str_starts_with($application->service?->slug ?? '', ServiceRateCard::PREFIX)
+            ? app(ServiceRateCard::class)->snapshot($application->id) : null;
+
+        return view('agent.applications.show', compact('application', 'receipt'));
     }
 
     public function updateNotes(Request $request, Application $application)

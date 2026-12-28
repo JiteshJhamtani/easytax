@@ -232,6 +232,9 @@
 @section('content')
     <div class="page-header">
         <h1 class="page-title">Services Management</h1>
+        @if($reviewsEnabled && in_array(strtoupper(auth()->user()->role), ['ADMIN','SUPER_ADMIN'], true))
+            <a class="btn btn-outline-success" href="{{ route('admin.reviews.index') }}">Specialist quotes</a>
+        @endif
         <a href="{{ route('admin.services.preview', 'iec-application') }}" class="btn btn-outline-secondary">
             Preview new services
         </a>
@@ -287,9 +290,10 @@
                 { 
                     data: 'price', 
                     className: 'text-right font-weight-bold',
-                    render: function(data) { 
+                    render: function(data, type, row) {
+                        if (data === null) return 'By quote';
                         let amount = data ? parseFloat(data) : 0;
-                        return `<span style="color: var(--green);">₹${amount.toFixed(2)}</span>`; 
+                        return `<span style="color: var(--green);">${row.commission_display === 'By tier' ? 'From ' : ''}₹${amount.toFixed(2)}</span>`;
                     }
                 },
                 { 

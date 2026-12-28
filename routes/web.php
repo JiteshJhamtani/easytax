@@ -42,6 +42,7 @@ use App\Http\Controllers\Front\PageController;
 use App\Http\Controllers\Front\ServiceController;
 use App\Http\Controllers\Front\ServiceDraftController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\SpecialistReviewController;
 use App\Http\Controllers\StorageMediaController;
 use App\Http\Controllers\Team\DashboardController;
 use App\Http\Middleware\ResolveServiceRateCard;
@@ -226,6 +227,9 @@ Route::middleware(['auth', 'agent', 'sidebar'])->prefix('agent')->name('agent.')
     Route::get('/applications/{application}/export-single', [AgentApplicationController::class, 'exportSingle'])
         ->name('applications.exportSingle');
 
+    Route::get('/specialist-reviews', [SpecialistReviewController::class, 'index'])->name('reviews.index');
+    Route::post('/specialist-reviews/{application}', [SpecialistReviewController::class, 'update'])->name('reviews.update');
+
     Route::get('/applications/{application}', [AgentApplicationController::class, 'show'])
         ->name('applications.show');
 
@@ -395,6 +399,9 @@ Route::middleware(['auth', 'admin', 'sidebar'])->prefix('admin')->name('admin.')
 
     Route::post('/applications/bulk', [AdminApplicationController::class, 'bulk'])
         ->name('applications.bulk');
+
+    Route::get('/specialist-reviews', [SpecialistReviewController::class, 'index'])->name('reviews.index');
+    Route::post('/specialist-reviews/{application}', [SpecialistReviewController::class, 'update'])->name('reviews.update');
 
     Route::get('/applications/{application}', [AdminApplicationController::class, 'show'])
         ->name('applications.show');

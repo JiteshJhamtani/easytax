@@ -91,6 +91,25 @@ it('displays the parent customized price on the service catalog /services for su
         ->and($parentHtml)->not->toContain('5,678');
 });
 
+it('uses the individual price before the team default when filtering the catalogue', function (): void {
+    SubAgentServicePricing::create([
+        'parent_agent_id' => $this->parentAgent->id,
+        'sub_agent_id' => null,
+        'service_id' => $this->service->id,
+        'price' => 4700,
+        'commission' => 100,
+    ]);
+
+    $query = ['q' => 'AAA ITR', 'category' => 'tax', 'type' => 'application'];
+    $this->actingAs($this->subAgent)->get(route('services.index', $query + ['fee' => 'high']))
+        ->assertOk()->assertSee('5,678')->assertDontSee('4,700');
+    $this->get(route('services.index', $query + ['fee' => 'mid']))->assertOk()->assertSee('No matching services');
+    $this->actingAs($this->secondSubAgent)->get(route('services.index', $query + ['fee' => 'mid']))
+        ->assertOk()->assertSee('4,700')->assertDontSee('5,678');
+    $this->actingAs($this->parentAgent)->get(route('services.index', $query + ['fee' => 'mid']))
+        ->assertOk()->assertSee('4,321')->assertDontSee('4,700');
+});
+
 it('displays the parent customized price on the service details page /services/{slug} for subagent', function () {
     // Sub-agent views service show page
     $subResponse = $this->actingAs($this->subAgent)->get(route('services.show', $this->service->slug));

@@ -38,14 +38,14 @@ class ServicePreview
             ];
         }
 
-        return ['sections' => $sections, 'documents' => $documents];
+        return ServiceDetails::add($slug, ['sections' => $sections, 'documents' => $documents]);
     }
 
     /**
      * @param  array<string, array<string, mixed>>  $definitions
      * @return array{label: string, fields: list<array<string, mixed>>}
      */
-    private function section(string $label, array $definitions): array
+    public function section(string $label, array $definitions): array
     {
         $fields = [];
         foreach ($definitions as $name => $definition) {

@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Models\User;
 use App\Services\FormSchema;
+use App\Services\ServiceDetails;
 use App\View\Composers\AdminSidebarComposer;
 use App\View\Composers\AgentSidebarComposer;
 use Illuminate\Auth\Notifications\ResetPassword;
@@ -45,7 +46,7 @@ class AppServiceProvider extends ServiceProvider
                     }
                 }
             }
-            config(["service_forms.$slug" => $schema]);
+            config(["service_forms.$slug" => ServiceDetails::add($slug, $schema)]);
         }
 
         // 1. Force HTTPS on Production/UAT

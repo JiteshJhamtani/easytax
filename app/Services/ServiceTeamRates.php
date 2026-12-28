@@ -8,6 +8,8 @@ use Illuminate\Validation\ValidationException;
 
 class ServiceTeamRates
 {
+    public function __construct(private GovernmentFees $charges) {}
+
     /** @param array<int, array<string, mixed>> $cards
      * @return array<int, float>
      */
@@ -21,7 +23,7 @@ class ServiceTeamRates
         foreach ($cards as $id => $card) {
             $fees = [];
             foreach ($card['rates'] as $key => $row) {
-                $fees[] = $this->calculate($card, $key, $context)['fee'];
+                $fees[] = $this->calculate($card, $key, $context)['fee'] + $this->charges->minimumPaise($card, $key);
             }
             $prices[$id] = min($fees) / 100;
         }

@@ -42,6 +42,8 @@
 @stop
 
 @section('content')
+    @include('components.form.specialist-status')
+    @include('components.form.service-receipt')
     @include('components.form.case-documents', ['scope'=>'agent'])
     <div class="row">
 
@@ -57,9 +59,9 @@
                                 <i class="fas fa-wallet fa-lg"></i>
                             </div>
                             <div>
-                                <h6 class="text-muted text-uppercase text-xs font-weight-bold mb-1">Total Amount</h6>
+                                <h6 class="text-muted text-uppercase text-xs font-weight-bold mb-1">{{ isset($receipt['total']) ? 'Total fee' : 'Total Amount' }}</h6>
                                 <h4 class="mb-0 font-weight-bold text-dark">
-                                    ₹{{ number_format($application->getEffectiveAmount() ?? 0, 2) }}</h4>
+                                    {{ ($receipt['review'] ?? false) && !isset($receipt['accepted_at']) ? 'By quote' : '₹'.number_format(isset($receipt['total']) ? $receipt['total']/100 : $application->getEffectiveAmount(), 2) }}</h4>
                             </div>
                         </div>
                     </div>
@@ -73,7 +75,7 @@
                             <div>
                                 <h6 class="text-muted text-uppercase text-xs font-weight-bold mb-1">Commission</h6>
                                 <h4 class="mb-0 font-weight-bold text-dark">
-                                    ₹{{ number_format($application->getEffectiveCommission() ?? 0, 2) }}</h4>
+                                    {{ ($receipt['review'] ?? false) && !isset($receipt['accepted_at']) ? 'By quote' : '₹'.number_format(isset($receipt['commission']) ? $receipt['commission']/100 : $application->getEffectiveCommission(), 2) }}</h4>
                             </div>
                         </div>
                     </div>
@@ -164,7 +166,7 @@
                         @endphp
 
                        {{-- 💳 RAZORPAY RETRY BUTTON --}}
-                       @if(in_array(strtoupper($paymentStr), ['FAILED', 'PENDING']) && strtoupper($currentStatus) !== 'CANCELLED')
+                       @if((!($receipt['review'] ?? false) || isset($receipt['accepted_at'])) && in_array(strtoupper($paymentStr), ['FAILED', 'PENDING']) && strtoupper($currentStatus) !== 'CANCELLED')
                             <form action="{{ route('applications.retryPayment', $application) }}" method="POST" class="mr-2">
                                 @csrf
                                 <button type="submit" class="btn btn-sm shadow-sm font-weight-bold text-white pulse-green" style="background-color: #1E9C5D; border-color: #1E9C5D;">

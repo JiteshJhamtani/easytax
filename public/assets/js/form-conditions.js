@@ -5,6 +5,7 @@ function evaluateFormItem(item, read) {
     function matches(rules, mode) {
         const test = rule => {
             const value = (read(rule.field) || '').trim();
+            if (rule.minimum !== undefined) return value !== '' && Number(value) >= rule.minimum;
             return rule.values?.length ? rule.values.includes(value) : Boolean(value);
         };
         return mode === 'any' ? rules.some(test) : rules.every(test);

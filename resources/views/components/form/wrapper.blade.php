@@ -54,6 +54,10 @@
     <label class="intake-choice"><input type="checkbox" name="skip_history" value="1" @checked(old('skip_history'))> Exclude this application from future autofill</label>
     <div class="intake-submit">
         <a class="mobile-fees" href="#fee-summary">View fees</a>
-        <button type="submit" disabled><span>Submit &amp; Pay</span> <span>₹<span id="mobile-payable"></span></span></button>
+        @if(request()->attributes->get('rate_card')['review'] ?? false)
+            <button type="submit" disabled><span>Request a quote</span></button>
+        @else
+            <button type="submit" disabled><span data-pay-action>Submit &amp; Pay</span> <span data-pay-action>₹<span id="mobile-payable"></span></span>@if(request()->attributes->has('rate_card'))<span data-review-action hidden>Request a quote</span>@endif</button>
+        @endif
     </div>
 </form>

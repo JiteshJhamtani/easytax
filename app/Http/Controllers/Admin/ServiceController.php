@@ -8,6 +8,7 @@ use App\Http\Requests\Admin\UpdateServiceRequest;
 use App\Models\Service;
 use App\Services\FormSchema;
 use App\Services\ServiceRateCard;
+use App\Services\SpecialistReview;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -24,13 +25,15 @@ class ServiceController extends Controller
 
     public function index()
     {
-        return view('admin.services.index');
+        return view('admin.services.index', ['reviewsEnabled' => (bool) SpecialistReview::enabled()]);
     }
 
     public function datatable()
     {
+        $cards = app(ServiceRateCard::class)->published();
+        $specialists = SpecialistReview::enabled();
         $services = Service::query()
-            ->where('slug', 'not like', ServiceRateCard::PREFIX.'%')
+            ->where(fn ($query) => $query->where('slug', 'not like', ServiceRateCard::PREFIX.'%')->orWhereIn('id', array_keys($cards + $specialists)))
             ->withCount(['applications' => function ($query) {
                 // Hide Draft, Failed, and Canceled from the total count
                 $query->whereNotIn('status', ['draft', 'failed', 'canceled']);
@@ -43,7 +46,21 @@ class ServiceController extends Controller
                 return $service->applications_count;
             })
 
-            ->addColumn('commission_display', function ($service) {
+            ->editColumn('active', fn ($service): bool => $service->active || isset($cards[$service->id]) || isset($specialists[$service->id]))
+            ->editColumn('price', function ($service) use ($cards, $specialists): ?float {
+                if (isset($specialists[$service->id])) {
+                    return null;
+                }
+
+                return isset($cards[$service->id]) ? min(array_column($cards[$service->id]['rates'], 'fee_paise')) / 100 : (float) $service->price;
+            })
+            ->addColumn('commission_display', function ($service) use ($cards, $specialists) {
+                if (isset($specialists[$service->id])) {
+                    return 'By quote';
+                }
+                if (isset($cards[$service->id])) {
+                    return 'By tier';
+                }
                 if ($service->commission_type === 'percentage') {
                     return $service->commission_value.'%';
                 }
@@ -58,6 +75,11 @@ class ServiceController extends Controller
             })
 
             ->addColumn('action', function ($service) {
+                if (str_starts_with($service->slug, ServiceRateCard::PREFIX)) {
+                    $slug = substr($service->slug, strlen(ServiceRateCard::PREFIX));
+
+                    return '<a class="btn btn-sm btn-primary" href="'.route('admin.services.preview', $slug).'">Review form</a>';
+                }
                 $toggle = $service->active ? 'Deactivate' : 'Activate';
 
                 return '

@@ -72,6 +72,9 @@
         {!! $render('itr_year_1') !!}
     </div>
     <h3><i class="fas fa-briefcase"></i> Main income source of client</h3>
+    @if(request()->attributes->has('income_suggestion'))
+        <p>One income source was preselected. Check it and select all other applicable sources.</p>
+    @endif
     <p id="income-period" aria-live="polite">Select a financial year to see its income period.</p>
     @foreach ($incomeGroups as $source => $dependents)
         <div class="income-card">

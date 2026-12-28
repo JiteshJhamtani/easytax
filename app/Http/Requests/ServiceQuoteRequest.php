@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Services\FormSchema;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -18,6 +19,11 @@ class ServiceQuoteRequest extends FormRequest
             'answers' => ['required', 'array:'.implode(',', array_keys($fields))],
         ];
         foreach ($fields as $name => $field) {
+            if (! FormSchema::visible($field, (array) $this->input('answers', []))) {
+                $rules["answers.$name"] = ['exclude'];
+
+                continue;
+            }
             $rules["answers.$name"] = isset($field['options'])
                 ? ['required', 'string', Rule::in(array_keys($field['options']))]
                 : ['required', 'integer', 'min:'.$field['minimum'], 'max:999999999999'];
