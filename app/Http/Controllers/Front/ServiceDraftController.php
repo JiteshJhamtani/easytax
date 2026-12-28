@@ -23,7 +23,7 @@ class ServiceDraftController extends Controller
     {
         $sections = config("service_forms.{$slug}.sections");
         abort_unless(is_array($sections) && ! in_array($slug, ['balance-sheet', 'project-report'], true)
-            && Service::where('slug', $slug)->where('active', true)->exists(), 404);
+            && ($request->attributes->has('rate_card') || Service::where('slug', $slug)->where('active', true)->exists()), 404);
         if (is_string($request->input('values'))) {
             $request->merge(['values' => json_decode($request->input('values'), true)]);
         }

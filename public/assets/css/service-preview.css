@@ -1,0 +1,41 @@
+.service-preview {max-width: 1380px; margin: 0 auto 3rem; color: #193449; overflow-wrap: anywhere}
+.service-preview a, .preview-tag {color: #096652; font-weight: 650}
+.preview-tag {font-size: .82rem; letter-spacing: .04em; text-transform: uppercase}
+.preview-heading {display: flex; justify-content: space-between; gap: 1rem; align-items: end; margin: 1.3rem 0 .6rem}
+.preview-heading h1 {font-size: clamp(1.4rem, 3vw, 2rem); font-weight: 750; margin: .4rem 0}
+.preview-heading label {width: min(100%, 23rem); min-width: 0}
+.preview-layout {display: grid; gap: 1.25rem; grid-template-columns: minmax(0, 1fr) minmax(270px, 30%); align-items: start}
+.preview-layout aside, #preview-fields {background: white; border-radius: 14px; border: 1px solid #dae4e8; min-width: 0}
+.preview-layout aside {grid-area: 1 / 2; position: sticky; top: 5rem; max-height: calc(100vh - 6rem); overflow: auto}
+.preview-amount {padding: 1.35rem; background: #103b43; color: #effbf8}
+.preview-amount strong {display: block; color: #a0f5d8; font-size: 1.65rem; line-height: 1.25; margin: .5rem 0}
+.preview-notes, #preview-fields {padding: clamp(1rem, 2vw, 1.5rem)}
+.preview-notes, .preview-amount span, #preview-fields p {font-size: .9rem}
+.preview-notes summary {cursor: pointer; color: #096652; font-weight: 600}
+.preview-rates {margin-bottom: 1rem}
+.preview-rates dl {display: grid; grid-template-columns: 1fr auto; gap: .7rem; padding-top: .75rem}
+.preview-rates dt {font-weight: 500}
+.preview-rates dd {font-weight: 700; font-variant-numeric: tabular-nums}
+.preview-rates small {display: block}
+#preview-fields h3 {font-size: 1.18rem; font-weight: 700}
+#preview-fields h4 {font-size: 1rem; font-weight: 650}
+#preview-fields label {font-size: .9rem; font-weight: 600}
+#preview-fields small {display: block; color: #516274; margin-top: .25rem}
+#preview-fields .form-control {height: auto; min-height: 2.6rem; font-size: .95rem; margin-top: .35rem}
+#preview-fields > select {width: auto}
+#preview-fields [hidden] {display: none !important}
+@media (max-width: 1050px) {
+    .preview-layout {display: flex; flex-direction: column; align-items: stretch}
+    .preview-layout aside {position: static; max-height: none}
+    .preview-amount {border-radius: 13px 13px 0 0}
+    .preview-heading {flex-direction: column; align-items: start}
+}
+.rate-editor {padding: 1rem 1.25rem; margin-bottom: 1rem; background: white; border-radius: 14px; border: 1px solid #dae4e8}
+.rate-editor summary {color: #096652; cursor: pointer; font-weight: 650}
+.rate-editor form {margin-top: 1rem}
+.rate-editor legend {font-size: 1rem; font-weight: 650; margin-bottom: .4rem}
+.rate-editor fieldset {min-width: 0; margin-bottom: .9rem; border-bottom: 1px solid #dae4e8}
+.rate-fields {display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,155px),1fr))}
+.rate-fields label {font-size: .86rem; font-weight: 600; min-width: 0}
+.rate-fields .form-control {font-size: .95rem; margin-top: .35rem}
+.rate-editor button {margin: 0 .3rem .3rem 0}

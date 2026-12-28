@@ -272,7 +272,7 @@
                         <div class="cat-card-footer">
                             <div class="cat-price-block">
                                 @if ($service->price > 0)
-                                    <span class="cat-price-label">Processing Fee</span>
+                                    <span class="cat-price-label">{{ $service->has_tiers ? 'Professional fee from' : 'Processing Fee' }}</span>
                                     <div class="cat-price-value">{{ money($service->price) }}</div>
                                 @else
                                     <span class="cat-price-label">Fee Structure</span>

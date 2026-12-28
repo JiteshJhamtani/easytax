@@ -16,7 +16,7 @@ class UpdateServiceRequest extends FormRequest
     {
         return [
             'name' => 'required|string|max:255',
-            'slug' => ['required', 'string', 'max:255', Rule::unique('services', 'slug')->ignore($this->route('service'))],
+            'slug' => ['required', 'string', 'max:255', 'not_regex:/^catalog-/i', Rule::unique('services', 'slug')->ignore($this->route('service'))],
             'description' => 'nullable|string',
             'price' => 'required|numeric|min:0',
             'commission_type' => 'required|string|in:flat,percentage',

@@ -22,6 +22,7 @@ use App\Services\FormValidator;
 use App\Services\ParentMarginRefundService;
 use App\Services\RazorpayService;
 use App\Services\ServiceCoupon;
+use App\Services\ServiceRateCard;
 use App\Services\SubAgentPricingService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -48,7 +49,7 @@ class ApplicationController extends Controller
     ): RedirectResponse {
         Log::info("Application submission started for slug: {$slug}");
 
-        $service = Service::where('slug', $slug)
+        $service = $request->attributes->get('catalog_service') ?? Service::where('slug', $slug)
             ->where('active', true)
             ->firstOrFail();
 
@@ -107,6 +108,9 @@ class ApplicationController extends Controller
     private function checkout(Request $request, Service $service, array $validated, ApplicationDocumentService $applicationDocumentService, ?string $key = null): RedirectResponse
     {
         $couponInput = $request->input('applied_coupon') ?? $request->input('coupon') ?? $request->input('coupon_code') ?? $request->input('code');
+        if (filled($couponInput) && $request->attributes->has('rate_card')) {
+            throw ValidationException::withMessages(['applied_coupon' => 'Coupons are unavailable for this service.']);
+        }
         if (filled($couponInput)) {
             validator(['applied_coupon' => $couponInput], ['applied_coupon' => 'string|max:255'])->validate();
         }
@@ -205,10 +209,21 @@ class ApplicationController extends Controller
             ];
         }
 
-        $quote = ApplicationPricing::quote($service, $validated);
-        $finalPrice = $quote['price'];
+        $card = $request->attributes->get('rate_card');
+        $snapshot = null;
         $couponBonus = $coupon?->bonus_amount ?? 0;
-        $commission = $quote['commission'] + $couponBonus;
+        if ($card) {
+            $snapshot = app(ServiceRateCard::class)->quote($card, $validated, $request->user());
+            if ($request->input('rate_key') !== $snapshot['key'] || (string) $snapshot['version'] !== $request->input('rate_version')) {
+                throw ValidationException::withMessages(['rate' => 'The selected rate changed. Review the updated fee before submitting.']);
+            }
+            $finalPrice = $snapshot['base'] / 100;
+            $commission = $snapshot['base_commission'] / 100;
+        } else {
+            $quote = ApplicationPricing::quote($service, $validated);
+            $finalPrice = $quote['price'];
+            $commission = $quote['commission'] + $couponBonus;
+        }
 
         // Sub-Agent vs Direct Agent Pricing Resolution
         // ==========================================
@@ -222,7 +237,15 @@ class ApplicationController extends Controller
         $companyMinimumAmount = null;
         $parentMargin = 0.0;
 
-        if ($isSubAgent) {
+        if ($snapshot) {
+            $amountToPay = $snapshot['payable'] / 100;
+            $companyMinimumAmount = $snapshot['minimum'] / 100;
+            $parentMargin = $snapshot['margin'] / 100;
+            if ($isSubAgent) {
+                $subAgentAmount = $snapshot['fee'] / 100;
+                $subAgentCommission = $snapshot['commission'] / 100;
+            }
+        } elseif ($isSubAgent) {
             $pricingService = app(SubAgentPricingService::class);
             $pricing = $pricingService->resolveForSubAgent($service, $currentUser, (float) $finalPrice, (float) $commission);
 
@@ -271,8 +294,21 @@ class ApplicationController extends Controller
             'idempotency_key' => $key,
         ];
 
-        return DB::transaction(function () use ($attributes, $applicationDocumentService, $request, $slug): Application {
+        return DB::transaction(function () use ($attributes, $applicationDocumentService, $request, $slug, $snapshot, $card): Application {
+            if ($snapshot) {
+                $published = DB::table('service_rate_cards')->where('service_id', $attributes['service_id'])->sharedLock()->value('published');
+                if (! $published || json_decode($published, true, flags: JSON_THROW_ON_ERROR)['version'] !== $snapshot['version']) {
+                    throw ValidationException::withMessages(['rate' => 'This rate is no longer available. Reload the service catalogue.']);
+                }
+            }
             $case = Application::create($attributes);
+            if ($snapshot) {
+                DB::table('application_rate_snapshots')->insert([
+                    'application_id' => $case->id,
+                    'quote' => json_encode($snapshot + ['schema' => $card['schema']], JSON_THROW_ON_ERROR),
+                    'created_at' => now(),
+                ]);
+            }
             try {
                 $applicationDocumentService->handleUploads($case, $request, $slug);
             } catch (\Throwable $error) {
@@ -307,6 +343,11 @@ class ApplicationController extends Controller
                     ->orWhere('sub_agent_id', $userId);
             })
             ->firstOrFail();
+
+        if ($this->isClosedCatalogueOrder($application)) {
+            return redirect()->route('payment.result', ['txn' => $application->payment_reference])
+                ->with('error', 'This order is closed.');
+        }
 
         // Verify signature
         $razorpay = app(RazorpayService::class);
@@ -422,9 +463,10 @@ class ApplicationController extends Controller
                 ->with('success', 'Payment was successful and processed in the background.');
         }
 
-        if ($application->payment_status === PaymentStatus::REFUNDED) {
+        if ($application->payment_status === PaymentStatus::REFUNDED || $this->isClosedCatalogueOrder($application)) {
             return redirect()->route('payment.result', ['txn' => $orderId])
-                ->with('error', 'Payment for this application has been refunded.');
+                ->with('error', $application->payment_status === PaymentStatus::REFUNDED
+                    ? 'Payment for this application has been refunded.' : 'This order is closed.');
         }
 
         // 🟢 FALLBACK CHECK: If the frontend froze but the payment actually succeeded, check Razorpay directly
@@ -479,7 +521,7 @@ class ApplicationController extends Controller
             $lockedApplication = Application::where('id', $application->id)->lockForUpdate()->first();
 
             // 🛑 STRICT CHECK: Prevent overwriting a successful payment (e.g. if webhook already marked it PAID)
-            if ($lockedApplication->payment_status === PaymentStatus::PAID) {
+            if ($lockedApplication->payment_status === PaymentStatus::PAID || $this->isClosedCatalogueOrder($lockedApplication)) {
                 return;
             }
 
@@ -551,6 +593,9 @@ class ApplicationController extends Controller
         if ($application->status === ApplicationStatus::CANCELLED) {
             return back()->with('error', 'Payment is unavailable for a cancelled application.');
         }
+        if ($this->isClosedCatalogueOrder($application)) {
+            return back()->with('error', 'This order is closed.');
+        }
         if ($application->payment_status === PaymentStatus::PAID) {
             return back()->with('error', 'Payment already completed.');
         }
@@ -587,11 +632,23 @@ class ApplicationController extends Controller
             return back()->with('error', 'Retry failed. Please try again.')->withInput();
         }
 
-        $application->update([
+        $retry = [
             'payment_reference' => $orderResponse['order_id'],
             'payment_status' => PaymentStatus::PENDING,
             'expected_amount_paise' => $amountPaise,
-        ]);
+        ];
+        if (str_starts_with($application->service?->slug ?? '', ServiceRateCard::PREFIX)) {
+            $updated = Application::whereKey($application->id)
+                ->where('payment_reference', $application->payment_reference)
+                ->whereIn('payment_status', [PaymentStatus::PENDING, PaymentStatus::FAILED])
+                ->where('status', '!=', ApplicationStatus::CANCELLED)
+                ->update($retry);
+            if (! $updated) {
+                return back()->with('error', 'The order changed during retry. Refresh to check its status.');
+            }
+        } else {
+            $application->update($retry);
+        }
 
         PaymentLog::create([
             'application_id' => $application->id,
@@ -690,7 +747,7 @@ class ApplicationController extends Controller
                     DB::transaction(function () use ($application, $data) {
                         $lockedApplication = Application::where('id', $application->id)->lockForUpdate()->first();
 
-                        if ($lockedApplication->payment_status !== PaymentStatus::PAID) {
+                        if ($lockedApplication->payment_status !== PaymentStatus::PAID && ! $this->isClosedCatalogueOrder($lockedApplication)) {
                             $lockedApplication->update(['payment_status' => PaymentStatus::FAILED]);
 
                             PaymentLog::create([
@@ -826,14 +883,14 @@ class ApplicationController extends Controller
     /**
      * Mark an application as paid (idempotently, under a row lock) and notify admins.
      *
-     * @return bool True if the application transitioned to PAID, false if it already was.
+     * @return bool True if the application transitioned to PAID.
      */
     private function markApplicationPaid(Application $application, string $activityMessage, string $logEvent): bool
     {
         return DB::transaction(function () use ($application, $activityMessage, $logEvent) {
             $lockedApplication = Application::where('id', $application->id)->lockForUpdate()->first();
 
-            if ($lockedApplication->payment_status === PaymentStatus::PAID) {
+            if ($lockedApplication->payment_status === PaymentStatus::PAID || $this->isClosedCatalogueOrder($lockedApplication)) {
                 return false;
             }
 
@@ -860,6 +917,12 @@ class ApplicationController extends Controller
 
             return true;
         });
+    }
+
+    private function isClosedCatalogueOrder(Application $application): bool
+    {
+        return ($application->payment_status === PaymentStatus::REFUNDED || $application->status === ApplicationStatus::CANCELLED)
+            && str_starts_with($application->service?->slug ?? '', ServiceRateCard::PREFIX);
     }
 
     /**

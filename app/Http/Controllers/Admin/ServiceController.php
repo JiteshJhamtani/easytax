@@ -7,6 +7,7 @@ use App\Http\Requests\Admin\StoreServiceRequest;
 use App\Http\Requests\Admin\UpdateServiceRequest;
 use App\Models\Service;
 use App\Services\FormSchema;
+use App\Services\ServiceRateCard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +30,7 @@ class ServiceController extends Controller
     public function datatable()
     {
         $services = Service::query()
+            ->where('slug', 'not like', ServiceRateCard::PREFIX.'%')
             ->withCount(['applications' => function ($query) {
                 // Hide Draft, Failed, and Canceled from the total count
                 $query->whereNotIn('status', ['draft', 'failed', 'canceled']);
@@ -150,6 +152,8 @@ class ServiceController extends Controller
 
     public function edit(Service $service)
     {
+        abort_if(str_starts_with($service->slug, ServiceRateCard::PREFIX), 404);
+
         $formConfig = config("service_forms.{$service->slug}");
 
         $state = app(FormSchema::class)->state($service->slug);
@@ -160,6 +164,8 @@ class ServiceController extends Controller
 
     public function saveForm(Request $request, Service $service, FormSchema $builder): RedirectResponse
     {
+        abort_if(str_starts_with($service->slug, ServiceRateCard::PREFIX), 404);
+
         $data = $request->validate([
             'operation' => 'required|in:publish,draft,restore',
             'form_schema' => 'required|json',
@@ -175,6 +181,8 @@ class ServiceController extends Controller
 
     public function update(UpdateServiceRequest $request, Service $service)
     {
+        abort_if(str_starts_with($service->slug, ServiceRateCard::PREFIX), 404);
+
         $data = $request->validated();
 
         unset($data['form_schema']);
@@ -234,6 +242,8 @@ class ServiceController extends Controller
 
     public function toggleStatus(Service $service)
     {
+        abort_if(str_starts_with($service->slug, ServiceRateCard::PREFIX), 404);
+
         $service->active = ! $service->active;
         $service->save();
 

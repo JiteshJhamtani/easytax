@@ -53,6 +53,19 @@ it('rejects external intake requests with missing or invalid secret', function (
         ]);
 });
 
+it('keeps reserved agent services out of website orders', function (string $slug): void {
+    $this->withHeaders(['X-EasyTax-Secret' => config('services.easytax.external_secret')])
+        ->postJson('/api/v1/applications/external-intake', [
+            'idempotency_key' => 'reserved_agent_service',
+            'service_slug' => $slug,
+            'service_name' => 'IEC Application',
+            'customer' => ['name' => 'Test Agent', 'phone' => '9876543210'],
+            'payment' => ['reference' => 'reserved_payment', 'amount' => 999],
+        ])->assertJsonValidationErrors('service_slug');
+
+    expect(Application::where('idempotency_key', 'reserved_agent_service')->exists())->toBeFalse();
+})->with(['catalog-iec-application', 'CATALOG-iec-application']);
+
 it('creates retail application and attaches documents successfully', function () {
     $secret = config('services.easytax.external_secret');
     $service = Service::firstOrCreate(

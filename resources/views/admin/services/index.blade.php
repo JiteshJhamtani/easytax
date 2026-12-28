@@ -232,6 +232,9 @@
 @section('content')
     <div class="page-header">
         <h1 class="page-title">Services Management</h1>
+        <a href="{{ route('admin.services.preview', 'iec-application') }}" class="btn btn-outline-secondary">
+            Preview new services
+        </a>
         <a href="{{ route('admin.services.create') }}" class="btn-premium">
             <i class="fas fa-plus-circle"></i> Add New Service
         </a>

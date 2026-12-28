@@ -40,7 +40,7 @@
                             <script src="{{ asset('assets/js/agent-upload.js') }}?v={{ filemtime(public_path('assets/js/agent-upload.js')) }}"></script>
                         @endonce
                         <form action="{{ route('application.files.update',[$application,$file->id]) }}" method="POST" enctype="multipart/form-data"
-                              data-replacement="{{ $file->collection_name }}" data-upload="{{ route('services.draft.upload', $application->service->slug) }}"
+                              data-replacement="{{ $file->collection_name }}" data-upload="{{ route('services.draft.upload', ['slug' => $application->service->slug, 'application' => str_starts_with($application->service->slug, \App\Services\ServiceRateCard::PREFIX) ? $application->id : null]) }}"
                               data-chunk="{{ \App\Services\ChunkedUpload::partSize() }}">
                             @csrf
                             <input type="hidden" name="draft_id" value="{{ Str::uuid() }}">

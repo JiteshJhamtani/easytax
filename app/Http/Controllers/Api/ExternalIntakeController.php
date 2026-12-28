@@ -9,6 +9,7 @@ use App\Models\Application;
 use App\Models\ApplicationLog;
 use App\Models\Service;
 use App\Services\EasyTaxToolBridge;
+use App\Services\ServiceRateCard;
 use App\Services\SessionResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,7 +27,7 @@ class ExternalIntakeController extends Controller
     {
         $validated = $request->validate([
             'idempotency_key' => 'required|string|max:128',
-            'service_slug' => 'required|string|max:128',
+            'service_slug' => 'required|string|max:128|not_regex:/^catalog-/i',
             'service_name' => 'required|string|max:255',
             'customer.name' => 'required|string|max:255',
             'customer.phone' => 'required|string|max:32',
@@ -56,15 +57,16 @@ class ExternalIntakeController extends Controller
             }
 
             // 2. Resolve Service: Handle all 60+ services with Tiered Fallback
-            $service = Service::where('slug', $validated['service_slug'])->first();
-            $defaultService = Service::first();
+            $retailServices = Service::where('slug', 'not like', ServiceRateCard::PREFIX.'%');
+            $service = (clone $retailServices)->where('slug', $validated['service_slug'])->first()
+                ?? $retailServices->firstOrFail();
 
             // 3. Create Retail Application Record
             $application = new Application;
             $application->source = 'WEBSITE_DIRECT';
             $application->agent_id = null; // Retail: 100% retained by company, zero agent commission
             $application->sub_agent_id = null;
-            $application->service_id = $service ? $service->id : ($defaultService ? $defaultService->id : 1);
+            $application->service_id = $service->id;
             $application->service_name_fallback = $validated['service_name'];
             $application->customer_name = $validated['customer']['name'];
             $application->customer_phone = $validated['customer']['phone'];

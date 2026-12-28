@@ -580,3 +580,87 @@ function initDraftSaving(form, hindi, track) {
         pending = false;
     });
 }
+
+function initServiceQuote(form, panel) {
+    const names = JSON.parse(panel.dataset.fields);
+    const submit = form.querySelector('.intake-submit button');
+    const status = panel.querySelector('[data-rate-status]');
+    const retry = panel.querySelector('[data-rate-retry]');
+    const hidden = (name, value = '') => {
+        const field = document.createElement('input');
+        field.type = 'hidden';
+        field.name = name;
+        field.value = value;
+        form.append(field);
+        return field;
+    };
+    const key = hidden('rate_key');
+    const version = hidden('rate_version', panel.dataset.version);
+    const display = quote => {
+        for (const [id, field] of Object.entries({
+            'calc-total': 'fee', 'calc-comm': 'commission', 'calc-deduct': 'payable', 'mobile-payable': 'payable',
+        })) {
+            document.getElementById(id).textContent = quote ? (quote[field] / 100).toFixed(2) : '—';
+        }
+    };
+    const read = () => Object.fromEntries(names.map(name => [name, form.elements.namedItem(name)?.value || '']));
+    let timer, pending, confirmed;
+    function update() {
+        clearTimeout(timer);
+        pending?.abort();
+        key.value = '';
+        submit.disabled = true;
+        retry.hidden = true;
+        display(null);
+        const answers = read();
+        if (Object.values(answers).includes('')) {
+            status.textContent = 'Waiting for the remaining scope answers.';
+            return;
+        }
+        status.textContent = 'Checking fee…';
+        const request = new AbortController();
+        pending = request;
+        timer = setTimeout(async () => {
+            try {
+                const response = await fetch(panel.dataset.url, {
+                    method: 'POST', signal: request.signal,
+                    headers: {
+                        'Content-Type': 'application/json', Accept: 'application/json',
+                        'X-CSRF-TOKEN': form.elements._token.value,
+                    },
+                    body: JSON.stringify({version: version.value, answers}),
+                });
+                const data = await response.json();
+                if (request.signal.aborted) return;
+                if (response.status === 422) {
+                    status.textContent = data.message;
+                    return;
+                }
+                if (!response.ok || !data.key || String(data.version) !== version.value) throw new Error();
+                confirmed = JSON.stringify(answers);
+                key.value = data.key;
+                display(data);
+                status.textContent = data.reason + ' · Payable ₹' + (data.payable / 100).toFixed(2);
+                submit.disabled = false;
+            } catch {
+                if (request.signal.aborted) return;
+                status.textContent = 'Unable to confirm the fee. Check your connection and retry.';
+                retry.hidden = false;
+            }
+        }, 200);
+    }
+    for (const event of ['change', 'input']) {
+        form.addEventListener(event, e => {
+            if (names.includes(e.target.name)) update();
+        });
+    }
+    form.addEventListener('submit', event => {
+        if (!key.value || JSON.stringify(read()) !== confirmed) {
+            event.preventDefault();
+            update();
+        }
+    }, true);
+    window.addEventListener('pageshow', event => { if (event.persisted) update(); });
+    retry.addEventListener('click', update);
+    update();
+}

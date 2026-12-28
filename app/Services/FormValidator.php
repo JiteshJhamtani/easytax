@@ -82,6 +82,20 @@ class FormValidator
             }
         }
 
+        if (str_starts_with($serviceSlug, ServiceRateCard::PREFIX)) {
+            foreach ([
+                'pan_number' => '/^[A-Z]{5}[0-9]{4}[A-Z]$/iD',
+                'tan' => '/^[A-Z]{4}[0-9]{5}[A-Z]$/iD',
+                'ifsc_code' => '/^[A-Z]{4}0[A-Z0-9]{6}$/iD',
+                'gstin' => '/^[0-9]{2}[A-Z0-9]{13}$/iD',
+                'contact_phone' => '/^\+?[0-9](?:[ -]?[0-9]){7,14}$/D',
+            ] as $name => $pattern) {
+                if (isset($rules[$name]) && $rules[$name] !== ['exclude']) {
+                    $rules[$name][] = 'regex:'.$pattern;
+                }
+            }
+        }
+
         if ($serviceSlug === 'itr-filing') {
             if (is_string($input['date_of_birth'] ?? null) && preg_match('/^(\d{2})-(\d{2})-(\d{4})$/', $input['date_of_birth'], $parts)) {
                 $input['date_of_birth'] = $parts[3].'-'.$parts[2].'-'.$parts[1];

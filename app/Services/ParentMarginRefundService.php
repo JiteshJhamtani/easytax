@@ -48,7 +48,7 @@ class ParentMarginRefundService
             $service = $lockedApp->service ?? Service::find($lockedApp->service_id);
 
             $marginsBreakdown = [];
-            if ($subAgent && $service) {
+            if ($subAgent && $service && ! str_starts_with($service->slug, ServiceRateCard::PREFIX)) {
                 $pricing = SubAgentPricingService::resolveForSubAgent(
                     $service,
                     $subAgent,

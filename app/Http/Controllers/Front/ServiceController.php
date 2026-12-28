@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Front;
 use App\Enums\ApplicationStatus;
 use App\FormEngine\Form;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ServiceQuoteRequest;
 use App\Models\Application;
 use App\Models\Gift;
 use App\Models\Service;
@@ -13,6 +14,7 @@ use App\Services\AgentFormDrafts;
 use App\Services\ClientIdentity;
 use App\Services\EasyTaxToolBridge;
 use App\Services\GiftPeriodResolver;
+use App\Services\ServiceRateCard;
 use App\Services\SessionResolver;
 use App\Services\SubAgentPricingService;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,16 +25,27 @@ use Illuminate\Support\Facades\DB;
 
 class ServiceController extends Controller
 {
-    public function index()
+    public function index(ServiceRateCard $cards)
     {
+        $published = $cards->published();
         $services = Service::where('active', true)
+            ->orWhereIn('id', array_keys($published))
             ->orderBy('sort_order', 'asc') // Sorts by your custom numbers first (0, 1, 2...)
             ->orderBy('name', 'asc')       // If numbers are the same, sorts alphabetically
             ->paginate(12);
 
         $currentUser = Auth::user();
         if ($currentUser && $currentUser->isSubAgent()) {
-            SubAgentPricingService::applySubAgentPricingToCollection($services, $currentUser);
+            SubAgentPricingService::applySubAgentPricingToCollection(
+                $services->getCollection()->reject(fn (Service $service): bool => isset($published[$service->id])),
+                $currentUser
+            );
+        }
+        foreach ($services as $service) {
+            if (isset($published[$service->id])) {
+                $service->price = $cards->startingFee($published[$service->id], $currentUser);
+                $service->has_tiers = true;
+            }
         }
 
         return view('front.pages.services.index', compact('services'));
@@ -94,9 +107,17 @@ class ServiceController extends Controller
             ->header('Cache-Control', 'private, no-store');
     }
 
-    public function show(string $slug)
+    public function quote(ServiceQuoteRequest $request, ServiceRateCard $cards): JsonResponse
     {
-        $service = Service::where('slug', $slug)
+        $quote = $cards->quote($request->attributes->get('rate_card'), $request->validated('answers'), $request->user());
+
+        return response()->json(collect($quote)->only(['version', 'key', 'reason', 'fee', 'commission', 'payable']));
+    }
+
+    public function show(Request $request, ServiceRateCard $cards, string $slug)
+    {
+        $card = $request->attributes->get('rate_card');
+        $service = $request->attributes->get('catalog_service') ?? Service::where('slug', $slug)
             ->where('active', true)
             ->firstOrFail();
 
@@ -111,7 +132,10 @@ class ServiceController extends Controller
         $hasCustomSubAgentPricing = false;
         $agentMinimum = 0.0;
 
-        if ($currentUser && $currentUser->isSubAgent()) {
+        if ($card) {
+            $service->price = $cards->startingFee($card, $currentUser);
+            $companyMinimum = $amountToPay = $commissionAmount = 0;
+        } elseif ($currentUser && $currentUser->isSubAgent()) {
             $pricing = SubAgentPricingService::resolveForSubAgent($service, $currentUser);
             // Isolate the minimum imposed by all ancestor rules, independent of the selected plan or coupon.
             $agentMinimum = SubAgentPricingService::resolveForSubAgent($service, $currentUser, overrideCompanyMinimum: 0.0)['sub_agent_payable'];
@@ -146,6 +170,7 @@ class ServiceController extends Controller
         $drafts = app(AgentFormDrafts::class)->listing($currentUser->id, $slug);
 
         return view('front.pages.services.show', compact(
+            'card',
             'clients',
             'drafts',
             'suggestions',

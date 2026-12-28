@@ -18,6 +18,7 @@ use App\Http\Controllers\Admin\MarketerController;
 use App\Http\Controllers\Admin\NotificationController;
 use App\Http\Controllers\Admin\PayoutController;
 use App\Http\Controllers\Admin\ServiceController as AdminServiceController;
+use App\Http\Controllers\Admin\ServicePreviewController;
 use App\Http\Controllers\Admin\SystemHealthController;
 use App\Http\Controllers\Admin\TabBadgeController;
 use App\Http\Controllers\Admin\TeamController;
@@ -43,6 +44,7 @@ use App\Http\Controllers\Front\ServiceDraftController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\StorageMediaController;
 use App\Http\Controllers\Team\DashboardController;
+use App\Http\Middleware\ResolveServiceRateCard;
 use App\Models\Application;
 use App\Models\Service;
 use App\Models\User;
@@ -172,7 +174,7 @@ Route::middleware(['auth', 'throttle:30,1,application-files:'])->prefix('applica
 
 Route::post('/agent/validate-coupon', [CouponController::class, 'validateCoupon'])->middleware(['auth', 'agent', 'throttle:60,1,agent-coupon:'])->name('agent.validate_coupon');
 
-Route::middleware(['auth', 'agent', 'sidebar'])->prefix('services')->group(function () {
+Route::middleware(['auth', 'agent', 'sidebar', ResolveServiceRateCard::class])->prefix('services')->group(function () {
 
     Route::get('/', [ServiceController::class, 'index'])
         ->name('services.index');
@@ -184,6 +186,8 @@ Route::middleware(['auth', 'agent', 'sidebar'])->prefix('services')->group(funct
 
     Route::get('/{slug}', [ServiceController::class, 'show'])
         ->name('services.show');
+
+    Route::post('/{slug}/quote', [ServiceController::class, 'quote'])->middleware('throttle:90,1,agent-quote:')->name('services.quote');
 
     Route::post('/{slug}/client-match', [ServiceController::class, 'returningClient'])
         ->middleware('throttle:30,1,agent-client-match:')->name('services.client-match');
@@ -583,6 +587,9 @@ Route::middleware(['auth', 'admin', 'sidebar'])->prefix('admin')->name('admin.')
         Route::get('/services', [AdminServiceController::class, 'index'])->name('services.index');
         Route::get('/services/datatable', [AdminServiceController::class, 'datatable'])->name('services.datatable');
         Route::get('/services/create', [AdminServiceController::class, 'create'])->name('services.create');
+        Route::get('/services/preview/{slug}', [ServicePreviewController::class, 'show'])->name('services.preview');
+        Route::post('/services/preview/{slug}/estimate', [ServicePreviewController::class, 'estimate'])->name('services.preview.estimate');
+        Route::post('/services/preview/{slug}/rates', [ServicePreviewController::class, 'saveRates'])->name('services.preview.rates');
         Route::post('/services', [AdminServiceController::class, 'store'])->name('services.store');
         Route::get('/services/{service}', [AdminServiceController::class, 'show'])->name('services.show');
         Route::get('/services/{service}/edit', [AdminServiceController::class, 'edit'])->name('services.edit');

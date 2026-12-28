@@ -79,6 +79,15 @@
                 <ul>@foreach($clients as $client)<li>{{ $client }}</li>@endforeach</ul>
             </details>
         @endif
+        @if ($card ?? null)
+            <section class="intake-rewards" id="rate-info" data-url="{{ route('services.quote', $service->slug) }}"
+                data-fields="{{ json_encode(array_keys($card['definition']['pricing'])) }}" data-version="{{ $card['version'] }}">
+                <strong>Professional fees from ₹{{ number_format($service->price, 2) }}</strong>
+                <p>Government charges are separate. Complete Work requested to confirm the fee and commission.</p>
+                <span role="status" data-rate-status></span>
+                <button type="button" class="intake-button" data-rate-retry hidden>Retry pricing</button>
+            </section>
+        @endif
         {!! $form->render() !!}
 
         <section class="form-section" id="fee-summary" tabindex="-1">
@@ -86,13 +95,13 @@
             <strong>{{ $service->name }}</strong>
             <table aria-live="polite">
                 <tbody>
-                    <tr><th>Total Fee</th><td>₹<span id="calc-total">{{ number_format($service->price, 2) }}</span></td></tr>
-                    <tr><th>Base Commission</th><td>₹<span id="calc-comm">{{ number_format($commissionAmount, 2) }}</span></td></tr>
+                    <tr><th>Total Fee</th><td>₹<span id="calc-total">{{ ($card ?? null) ? '—' : number_format($service->price, 2) }}</span></td></tr>
+                    <tr><th>Base Commission</th><td>₹<span id="calc-comm">{{ ($card ?? null) ? '—' : number_format($commissionAmount, 2) }}</span></td></tr>
                     <tr id="promo-row" class="d-none">
                         <th>Promo Bonus (<span id="applied-promo-name"></span>)</th>
                         <td>+ ₹<span id="promo-bonus-amount"></span></td>
                     </tr>
-                    <tr><th>Total Payable Now</th><td>₹<span id="calc-deduct">{{ number_format($amountToPay, 2) }}</span></td></tr>
+                    <tr><th>Total Payable Now</th><td>₹<span id="calc-deduct">{{ ($card ?? null) ? '—' : number_format($amountToPay, 2) }}</span></td></tr>
                 </tbody>
             </table>
             @if (in_array($service->slug, ['itr-filing', 'gst-return-filing', 'gst-registration', 'gst-annual-package'], true))
@@ -284,6 +293,7 @@
         }
 
         function calculateDynamicPrice() {
+            if (document.getElementById('rate-info')) return;
             const form = document.querySelector('.agent-form');
             const inputs = form.elements;
             const value = name => {
@@ -363,7 +373,12 @@
             });
             updateReturnFields(form);
             calculateDynamicPrice();
-            form.querySelector('.intake-submit button').disabled = false;
+            const rateInfo = document.getElementById('rate-info');
+            if (rateInfo) {
+                initServiceQuote(form, rateInfo);
+            } else {
+                form.querySelector('.intake-submit button').disabled = false;
+            }
 
             // 4. Setup Coupon Logic
             $('#apply-promo-btn').on('click', function() {

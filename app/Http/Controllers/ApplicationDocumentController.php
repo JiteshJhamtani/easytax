@@ -10,6 +10,7 @@ use App\Notifications\DocumentCorrection;
 use App\Services\ClientIdentity;
 use App\Services\DraftAttachments;
 use App\Services\FormSchema;
+use App\Services\ServiceRateCard;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -76,7 +77,11 @@ class ApplicationDocumentController extends Controller
 
     private function replace(Application $case, Media $file, Request $request): void
     {
-        $definition = collect(config("service_forms.{$case->service->slug}.documents"))->firstWhere('name', $file->collection_name);
+        $documents = config("service_forms.{$case->service->slug}.documents");
+        if (str_starts_with($case->service->slug, ServiceRateCard::PREFIX)) {
+            $documents = app(ServiceRateCard::class)->snapshot($case->id)['schema']['documents'];
+        }
+        $definition = collect($documents)->firstWhere('name', $file->collection_name);
         abort_unless($definition, 422);
         if ($request->filled('replacement_revision')) {
             $data = $request->validate(['draft_id' => 'required|uuid', 'replacement_revision' => 'required|string|size:32']);

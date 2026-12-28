@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Service;
 use App\Models\SubAgentServicePricing;
 use App\Models\User;
+use App\Services\ServiceRateCard;
 use App\Services\SubAgentPricingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -95,6 +96,12 @@ class SubAgentPricingController extends Controller
         foreach ($data['pricing'] as $row) {
             $service = $services->get($row['service_id']);
             if (! $service) {
+                continue;
+            }
+
+            if (str_starts_with($service->slug, ServiceRateCard::PREFIX)) {
+                $errors[] = 'Published tier prices are managed in the service rate card.';
+
                 continue;
             }
 

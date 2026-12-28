@@ -13,7 +13,7 @@ class UploadChunkRequest extends FormRequest
         $slug = $this->route('slug');
 
         return ! in_array($slug, ['balance-sheet', 'project-report'], true)
-            && Service::where('slug', $slug)->where('active', true)->exists();
+            && ($this->attributes->has('rate_card') || Service::where('slug', $slug)->where('active', true)->exists());
     }
 
     public function rules(): array

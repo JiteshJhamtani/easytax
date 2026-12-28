@@ -15,7 +15,7 @@ class StoreServiceRequest extends FormRequest
     {
         return [
             'name' => 'required|string|max:255',
-            'slug' => 'required|string|max:255|unique:services,slug',
+            'slug' => 'required|string|max:255|not_regex:/^catalog-/i|unique:services,slug',
             'description' => 'nullable|string',
             'price' => 'required|numeric|min:0',
             'commission_type' => 'required|string|in:flat,percentage',
