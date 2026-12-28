@@ -12,7 +12,7 @@ class ServiceRateCard
 {
     public const PREFIX = 'catalog-';
 
-    public function __construct(private ServicePreview $preview) {}
+    public function __construct(private ServicePreview $preview, private ServiceTeamRates $teams) {}
 
     /** @return array<string, array<string, mixed>> */
     public function defaults(string $slug): array
@@ -50,7 +50,7 @@ class ServiceRateCard
     }
 
     /** @param array<string, mixed> $data */
-    public function save(string $slug, User $admin, array $data): void
+    public function save(string $slug, ?User $admin, array $data): void
     {
         $definition = $this->preview->definition($slug);
         $publish = $data['operation'] === 'publish';
@@ -65,7 +65,7 @@ class ServiceRateCard
             if ((int) $record->revision !== (int) $data['revision']) {
                 throw ValidationException::withMessages(['rates' => 'Rates changed. Reload the page before editing.']);
             }
-            $changes = ['revision' => $record->revision + 1, 'updated_by' => $admin->id, 'updated_at' => now()];
+            $changes = ['revision' => $record->revision + 1, 'updated_by' => $admin?->id, 'updated_at' => now()];
             if ($data['operation'] === 'withdraw') {
                 $cards->update($changes + ['published' => null]);
 
@@ -91,7 +91,7 @@ class ServiceRateCard
                 abort_unless($service && ! $service->active && (! $record->service_id || $record->service_id === $service->id), 409);
                 $changes['service_id'] = $service->id;
                 $changes['published'] = json_encode([
-                    'version' => $changes['revision'], 'approved_by' => $admin->id, 'approved_at' => now()->toIso8601String(),
+                    'version' => $changes['revision'], 'approved_by' => $admin?->id, 'source' => $admin ? 'admin' : 'standard-service-command', 'approved_at' => now()->toIso8601String(),
                     'slug' => $slug, 'rates' => $rows, 'definition' => $this->withRates($definition, $rows),
                     'schema' => $this->preview->schema($slug),
                 ], JSON_THROW_ON_ERROR);
@@ -126,20 +126,14 @@ class ServiceRateCard
             }
             $price = (int) round($row['fee'] * 100);
             $value = $row['commission'] ?? null;
-            if ($value === null && isset($row['sub_fee'])) {
-                throw ValidationException::withMessages(["rates.$key.commission" => 'Enter a commission before setting sub-agent pricing.']);
-            }
             $commission = $row['type'] === 'percentage'
                 ? intdiv($price * (int) round(min(100, (float) $value) * 100) + 5000, 10000)
                 : (int) round((float) $value * 100);
-            $subPrice = isset($row['sub_fee']) ? (int) round($row['sub_fee'] * 100) : $price;
-            $subCommission = isset($row['sub_commission']) ? (int) round($row['sub_commission'] * 100) : $commission;
-            if ($price - $commission < 100 || $subPrice - $subCommission < $price - $commission) {
-                throw ValidationException::withMessages(["rates.$key.fee" => 'Keep agent payable at least ₹1 and sub-agent payable at or above the agent cost.']);
+            if ($price - $commission < 100) {
+                throw ValidationException::withMessages(["rates.$key.fee" => 'Keep agent payable at least ₹1.']);
             }
             $rows[$key] = $row + [
                 'label' => $default['label'], 'fee_paise' => $price, 'commission_paise' => $commission,
-                'sub_fee_paise' => $subPrice, 'sub_commission_paise' => $subCommission,
             ];
         }
 
@@ -178,7 +172,7 @@ class ServiceRateCard
     /** @param array<string, mixed> $card */
     public function startingFee(array $card, User $agent): float
     {
-        return min(array_column($card['rates'], $agent->isSubAgent() ? 'sub_fee_paise' : 'fee_paise')) / 100;
+        return $this->teams->startingFees([$card], $agent)[0];
     }
 
     /** @return array<int, array<string, mixed>> */
@@ -207,8 +201,9 @@ class ServiceRateCard
         }
         $row = $card['rates'][$result['key']];
         $sub = $agent->isSubAgent();
-        $fee = $row[$sub ? 'sub_fee_paise' : 'fee_paise'];
-        $commission = $row[$sub ? 'sub_commission_paise' : 'commission_paise'];
+        $resolved = $this->teams->resolve($card, $result['key'], $agent);
+        $fee = $resolved['fee'];
+        $commission = $resolved['commission'];
         $minimum = $row['fee_paise'] - $row['commission_paise'];
 
         return [
@@ -216,7 +211,7 @@ class ServiceRateCard
             'fee' => $fee, 'commission' => $commission, 'payable' => $fee - $commission,
             'base' => $row['fee_paise'], 'base_commission' => $row['commission_paise'],
             'minimum' => $minimum, 'margin' => $fee - $commission - $minimum,
-            'parent_id' => $sub ? $agent->effectiveParentId() : null,
+            'margins' => $resolved['margins'], 'parent_id' => $sub ? $agent->effectiveParentId() : null,
         ];
     }
 }

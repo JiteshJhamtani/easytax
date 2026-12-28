@@ -23,14 +23,13 @@ beforeEach(function (): void {
     Notification::fake();
     Storage::fake('private');
     $this->admin = User::factory()->create(['role' => 'ADMIN', 'is_active' => true]);
-    $this->agent = User::factory()->create(['role' => 'AGENT', 'is_active' => true]);
+    $this->agent = User::factory()->create(['role' => 'AGENT', 'can_recruit' => true, 'is_active' => true]);
     $this->mock(SidebarBadgeService::class)->shouldReceive('getAllBadgesForSidebar')->andReturn([]);
     $this->ratesUrl = route('admin.services.preview.rates', 'iec-application');
     $this->slug = 'catalog-iec-application';
     $this->approval = rateCardApproval('iec-application');
     $this->approval['rates']['application'] = [
         'fee' => '999.50', 'type' => 'percentage', 'commission' => '10',
-        'sub_fee' => '1100', 'sub_commission' => '100',
     ];
 });
 
@@ -42,22 +41,6 @@ function rateCardApproval(string $slug): array
     }
 
     return ['operation' => 'publish', 'revision' => 0, 'approved' => 1, 'rates' => $rates];
-}
-
-function rateCardApplication(): array
-{
-    return [
-        'rate_version' => '1', 'rate_key' => 'application', 'price' => 1, 'commission' => 999,
-        'applicant_name' => 'Example exporter', 'contact_person' => 'Example', 'contact_phone' => '+91 9900000000',
-        'request' => 'application', 'existing' => 'no', 'entity' => 'Company', 'pan_number' => 'ABCDE1234F',
-        'address' => 'Jaipur', 'signatory' => 'Example', 'bank' => 'Example bank', 'ifsc_code' => 'ABCD0123456',
-        'branch_count' => 0, 'draft_id' => (string) Str::uuid(),
-        'documents' => [
-            'constitution' => [UploadedFile::fake()->create('constitution.pdf', 50)],
-            'address_proof' => [UploadedFile::fake()->create('proof.pdf', 50)],
-            'bank_proof' => [UploadedFile::fake()->create('bank.pdf', 50)],
-        ],
-    ];
 }
 
 it('isolates drafts and protects publication, revision and withdrawal', function (): void {
@@ -121,6 +104,11 @@ it('enforces increasing bands and protects regulated limits and specialist servi
 it('recalculates the selected tier at checkout and records immutable payment amounts', function (bool $sub): void {
     $this->actingAs($this->admin)->post($this->ratesUrl, $this->approval)->assertSessionHasNoErrors();
     $user = $sub ? User::factory()->create(['role' => 'AGENT', 'is_active' => true, 'parent_id' => $this->agent->id]) : $this->agent;
+    if ($sub) {
+        $this->actingAs($this->agent)->post(route('agent.team-pricing.tiers', 'iec-application'), [
+            'version' => 1, 'sub_agent_id' => $user->id, 'rates' => ['application' => ['fee' => 1100, 'commission' => 100]],
+        ])->assertSessionHasNoErrors()->assertSessionHas('success');
+    }
     $amount = $sub ? 100000 : 89955;
     $this->actingAs($user)->postJson(route('services.quote', $this->slug), [
         'version' => 1, 'answers' => ['request' => 'application', 'existing' => 'no'],
@@ -128,7 +116,7 @@ it('recalculates the selected tier at checkout and records immutable payment amo
     $this->mock(RazorpayService::class)->shouldReceive('createOrder')->once()
         ->with(Mockery::type('string'), $amount, Mockery::type('array'))
         ->andReturn(['success' => true, 'order_id' => 'order_'.Str::random(12), 'amount' => $amount, 'currency' => 'INR']);
-    $this->post(route('applications.store', $this->slug), rateCardApplication())->assertSessionHasNoErrors()->assertSessionHas('razorpay_order');
+    $this->post(route('applications.store', $this->slug), ['rate_fee' => '110000', 'rate_commission' => '10000'] + rateCardApplication())->assertSessionHasNoErrors()->assertSessionHas('razorpay_order');
     $case = Application::where('agent_id', $this->agent->id)->sole();
     expect((int) $case->expected_amount_paise)->toBe($amount)
         ->and($case->amount)->toBe('999.50')->and($case->commission_amount)->toBe('99.95')

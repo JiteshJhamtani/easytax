@@ -595,6 +595,8 @@ function initServiceQuote(form, panel) {
         return field;
     };
     const key = hidden('rate_key');
+    const fee = hidden('rate_fee');
+    const commission = hidden('rate_commission');
     const version = hidden('rate_version', panel.dataset.version);
     const display = quote => {
         for (const [id, field] of Object.entries({
@@ -639,6 +641,8 @@ function initServiceQuote(form, panel) {
                 if (!response.ok || !data.key || String(data.version) !== version.value) throw new Error();
                 confirmed = JSON.stringify(answers);
                 key.value = data.key;
+                fee.value = data.fee;
+                commission.value = data.commission;
                 display(data);
                 status.textContent = data.reason + ' · Payable ₹' + (data.payable / 100).toFixed(2);
                 submit.disabled = false;

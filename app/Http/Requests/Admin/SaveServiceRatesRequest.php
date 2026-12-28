@@ -30,12 +30,10 @@ class SaveServiceRatesRequest extends FormRequest
         $rules['rates'] = ['required', 'array:'.implode(',', array_keys($rows)), 'size:'.count($rows)];
         foreach ($rows as $key => $row) {
             $prefix = "rates.$key";
-            $rules[$prefix] = ['required', 'array:fee,type,commission,sub_fee,sub_commission,through'];
+            $rules[$prefix] = ['required', 'array:fee,type,commission,through'];
             $rules["$prefix.fee"] = ['required', 'decimal:0,2', 'min:1', 'max:99999999.99'];
             $rules["$prefix.type"] = ['required', Rule::in(['flat', 'percentage'])];
             $rules["$prefix.commission"] = [$required, 'decimal:0,2', 'min:0', 'max:99999999.99'];
-            $rules["$prefix.sub_fee"] = ["required_with:$prefix.sub_commission", 'nullable', 'decimal:0,2', 'min:1', 'max:99999999.99'];
-            $rules["$prefix.sub_commission"] = ["required_with:$prefix.sub_fee", 'nullable', 'decimal:0,2', 'min:0', 'max:99999999.99'];
             if (isset($row['through'])) {
                 $rules["$prefix.through"] = ['required', 'integer', 'min:1', 'max:999999999998'];
             }

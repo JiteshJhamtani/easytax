@@ -217,6 +217,10 @@ class ApplicationController extends Controller
             if ($request->input('rate_key') !== $snapshot['key'] || (string) $snapshot['version'] !== $request->input('rate_version')) {
                 throw ValidationException::withMessages(['rate' => 'The selected rate changed. Review the updated fee before submitting.']);
             }
+            if ($request->user()->isSubAgent() && ($request->input('rate_fee') !== (string) $snapshot['fee']
+                || $request->input('rate_commission') !== (string) $snapshot['commission'])) {
+                throw ValidationException::withMessages(['rate' => 'Team pricing changed. Check your updated amount before submitting.']);
+            }
             $finalPrice = $snapshot['base'] / 100;
             $commission = $snapshot['base_commission'] / 100;
         } else {
@@ -297,7 +301,8 @@ class ApplicationController extends Controller
         return DB::transaction(function () use ($attributes, $applicationDocumentService, $request, $slug, $snapshot, $card): Application {
             if ($snapshot) {
                 $published = DB::table('service_rate_cards')->where('service_id', $attributes['service_id'])->sharedLock()->value('published');
-                if (! $published || json_decode($published, true, flags: JSON_THROW_ON_ERROR)['version'] !== $snapshot['version']) {
+                if (! $published || json_decode($published, true, flags: JSON_THROW_ON_ERROR)['version'] !== $snapshot['version']
+                    || app(ServiceRateCard::class)->quote($card, $attributes['form_data'], $request->user()) !== $snapshot) {
                     throw ValidationException::withMessages(['rate' => 'This rate is no longer available. Reload the service catalogue.']);
                 }
             }

@@ -288,6 +288,7 @@ Route::middleware(['auth', 'agent', 'sidebar'])->prefix('agent')->name('agent.')
 
         // Custom Team Pricing
         Route::get('/team-pricing', [SubAgentPricingController::class, 'index'])->name('team-pricing.index');
+        Route::post('/team-pricing/{slug}', [SubAgentPricingController::class, 'updateTiers'])->name('team-pricing.tiers');
         Route::post('/team-pricing', [SubAgentPricingController::class, 'update'])->name('team-pricing.update');
 
         // Margin Earnings & Refund Ledger

@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Agent;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Agent\SaveTeamRatesRequest;
 use App\Models\Service;
 use App\Models\SubAgentServicePricing;
 use App\Models\User;
 use App\Services\ServiceRateCard;
+use App\Services\ServiceTeamRates;
 use App\Services\SubAgentPricingService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -16,11 +19,13 @@ class SubAgentPricingController extends Controller
     /**
      * Display the pricing configuration matrix for the parent agent's team.
      */
-    public function index(Request $request)
+    public function index(Request $request, ServiceRateCard $cards, ServiceTeamRates $teams)
     {
         $parent = auth()->user();
         $subAgents = User::where('parent_id', $parent->id)->orderBy('name')->get();
-        $selectedSubAgentId = $request->query('sub_agent_id');
+        $selectedSubAgentId = $request->integer('sub_agent_id') ?: null;
+        abort_if($selectedSubAgentId && ! $subAgents->contains('id', $selectedSubAgentId), 403);
+        $tierForms = $teams->editor($cards->published(), $parent, $selectedSubAgentId);
 
         $services = Service::where('active', true)->orderBy('name')->get();
 
@@ -65,7 +70,14 @@ class SubAgentPricingController extends Controller
             ];
         });
 
-        return view('agent.sub_agents.pricing', compact('pricingRows', 'subAgents', 'selectedSubAgentId'));
+        return view('agent.sub_agents.pricing', compact('tierForms', 'pricingRows', 'subAgents', 'selectedSubAgentId'));
+    }
+
+    public function updateTiers(SaveTeamRatesRequest $request, ServiceTeamRates $teams, string $slug): RedirectResponse
+    {
+        $teams->save($request->user(), $slug, $request->validated());
+
+        return back()->with('success', 'Team prices saved for the selected service.');
     }
 
     /**
@@ -100,7 +112,7 @@ class SubAgentPricingController extends Controller
             }
 
             if (str_starts_with($service->slug, ServiceRateCard::PREFIX)) {
-                $errors[] = 'Published tier prices are managed in the service rate card.';
+                $errors[] = 'Set each package under Tiered services.';
 
                 continue;
             }

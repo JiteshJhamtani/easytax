@@ -1,6 +1,8 @@
 <?php
 
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /*
@@ -47,4 +49,20 @@ expect()->extend('toBeOne', function () {
 function something()
 {
     // ..
+}
+
+function rateCardApplication(): array
+{
+    return [
+        'rate_version' => '1', 'rate_key' => 'application', 'price' => 1, 'commission' => 999,
+        'applicant_name' => 'Example exporter', 'contact_person' => 'Example', 'contact_phone' => '+91 9900000000',
+        'request' => 'application', 'existing' => 'no', 'entity' => 'Company', 'pan_number' => 'ABCDE1234F',
+        'address' => 'Jaipur', 'signatory' => 'Example', 'bank' => 'Example bank', 'ifsc_code' => 'ABCD0123456',
+        'branch_count' => 0, 'draft_id' => (string) Str::uuid(),
+        'documents' => [
+            'constitution' => [UploadedFile::fake()->create('constitution.pdf', 50)],
+            'address_proof' => [UploadedFile::fake()->create('proof.pdf', 50)],
+            'bank_proof' => [UploadedFile::fake()->create('bank.pdf', 50)],
+        ],
+    ];
 }

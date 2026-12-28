@@ -17,15 +17,14 @@
             <h2 class="h6 mt-3">Current checkout amounts after commission</h2>
             <ul>
                 @foreach ($editor['published']['rates'] as $rate)
-                    <li>{{ $rate['label'] }} · Agent ₹{{ number_format(($rate['fee_paise'] - $rate['commission_paise']) / 100, 2) }}
-                        · Sub-agent ₹{{ number_format(($rate['sub_fee_paise'] - $rate['sub_commission_paise']) / 100, 2) }}</li>
+                    <li>{{ $rate['label'] }} · Agent ₹{{ number_format(($rate['fee_paise'] - $rate['commission_paise']) / 100, 2) }}</li>
                 @endforeach
             </ul>
         @endif
         <form method="POST" action="{{ route('admin.services.preview.rates', $slug) }}">
             @csrf
             <input type="hidden" name="revision" value="{{ $editor['revision'] }}">
-            <p>Enter professional fees in rupees. Leave both sub-agent fields blank to use the agent rate. Any extra net payment is the direct parent’s margin. Coupons are unavailable for these services.</p>
+            <p>Enter professional fees in rupees. Agents manage their own team rates under Team Pricing. Publishing a new revision resets team overrides for this service. Coupons are unavailable for these services.</p>
             @foreach ($editor['rates'] as $key => $row)
                 <fieldset>
                     <legend>{{ $row['label'] }}</legend>
@@ -42,7 +41,7 @@
                                 <option value="percentage" @selected(($previousRates[$key]['type'] ?? $row['type'] ?? 'flat') === 'percentage')>Percentage (%)</option>
                             </select>
                         </label>
-                        @foreach (['fee' => 'Agent fee (₹)', 'commission' => 'Agent commission', 'sub_fee' => 'Sub-agent fee (₹)', 'sub_commission' => 'Sub-agent commission (₹)'] as $field => $label)
+                        @foreach (['fee' => 'Agent fee (₹)', 'commission' => 'Agent commission'] as $field => $label)
                             <label>{{ $label }}
                                 <input class="form-control" type="number" step="0.01" min="{{ str_ends_with($field, 'fee') ? 1 : 0 }}"
                                     name="rates[{{ $key }}][{{ $field }}]" value="{{ data_get($previousRates, "$key.$field", $row[$field] ?? '') }}" @required($field === 'fee')>

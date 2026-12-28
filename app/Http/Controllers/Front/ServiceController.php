@@ -15,6 +15,7 @@ use App\Services\ClientIdentity;
 use App\Services\EasyTaxToolBridge;
 use App\Services\GiftPeriodResolver;
 use App\Services\ServiceRateCard;
+use App\Services\ServiceTeamRates;
 use App\Services\SessionResolver;
 use App\Services\SubAgentPricingService;
 use Illuminate\Database\Eloquent\Builder;
@@ -25,14 +26,17 @@ use Illuminate\Support\Facades\DB;
 
 class ServiceController extends Controller
 {
-    public function index(ServiceRateCard $cards)
+    public function index(Request $request, ServiceRateCard $cards, ServiceTeamRates $teams)
     {
         $published = $cards->published();
-        $services = Service::where('active', true)
+        $onlyNew = $request->query('catalogue') === 'new';
+        $newCount = count($published);
+        $services = Service::query()
+            ->when(! $onlyNew, fn (Builder $query) => $query->where('active', true))
             ->orWhereIn('id', array_keys($published))
             ->orderBy('sort_order', 'asc') // Sorts by your custom numbers first (0, 1, 2...)
             ->orderBy('name', 'asc')       // If numbers are the same, sorts alphabetically
-            ->paginate(12);
+            ->paginate(12)->appends($request->only('catalogue'));
 
         $currentUser = Auth::user();
         if ($currentUser && $currentUser->isSubAgent()) {
@@ -41,14 +45,15 @@ class ServiceController extends Controller
                 $currentUser
             );
         }
+        $startingFees = $teams->startingFees(array_intersect_key($published, array_flip($services->getCollection()->modelKeys())), $currentUser);
         foreach ($services as $service) {
             if (isset($published[$service->id])) {
-                $service->price = $cards->startingFee($published[$service->id], $currentUser);
+                $service->price = $startingFees[$service->id];
                 $service->has_tiers = true;
             }
         }
 
-        return view('front.pages.services.index', compact('services'));
+        return view('front.pages.services.index', compact('services', 'onlyNew', 'newCount'));
     }
 
     private function ownApplications(Service $service): Builder

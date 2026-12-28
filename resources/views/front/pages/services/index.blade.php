@@ -246,7 +246,14 @@
             <span class="current">Services</span>
         </div>
         <h1>Service Catalog</h1>
-        <p>Explore our comprehensive suite of financial, compliance, and tax solutions designed for rapid processing through our agent network.</p>
+        @if($newCount || $onlyNew)
+            <p>{{ $services->total() }} {{ $onlyNew ? 'new' : 'available' }} services</p>
+            <a class="btn btn-outline-success mt-3" href="{{ $onlyNew ? route('services.index') : route('services.index', ['catalogue' => 'new']) }}">
+                {{ $onlyNew ? 'Show all services' : "View new services ($newCount)" }}
+            </a>
+        @else
+            <p>Explore our comprehensive suite of financial, compliance, and tax solutions designed for rapid processing through our agent network.</p>
+        @endif
     </header>
 
 

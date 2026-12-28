@@ -71,7 +71,7 @@
         <div class="chq-hero-flex d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div class="chq-hero-title">
                 <h1>Team Service Pricing & Custom Margins</h1>
-                <p>Customize the prices and commissions for your sub-agents. Any amount paid above the company minimum is refunded to you automatically upon payment confirmation.</p>
+                <p>Customize the prices and commissions for your sub-agents. After payment, your team margin is recorded in your ledger.</p>
             </div>
             <div class="d-flex align-items-center gap-2">
                 <a href="{{ route('agent.margin-ledger.index') }}" class="btn btn-outline-success font-weight-bold" style="border-radius: 8px;">
@@ -113,6 +113,8 @@
                 <span class="text-muted small">Select a specific team member to set a personalized price, or set the agency-wide standard.</span>
             </form>
         </div>
+
+        @include('agent.sub_agents.tier-pricing')
 
         <form method="POST" action="{{ route('agent.team-pricing.update') }}" id="pricingForm">
             @csrf
@@ -203,6 +205,24 @@
 
 @section('js')
 <script>
+document.querySelectorAll('.tier-pricing fieldset').forEach(row => {
+    const [fee, commission] = row.querySelectorAll('input');
+    const output = row.querySelector('output');
+    function updateTier() {
+        const payable = Math.round(Number(fee.value || fee.placeholder) * 100)
+            - Math.round(Number(commission.value || commission.placeholder) * 100);
+        const margin = payable - Number(row.dataset.cost);
+        const error = Boolean(fee.value) !== Boolean(commission.value)
+            ? 'Enter both amounts or clear both to inherit.'
+            : margin < 0 ? 'The payable amount must cover your cost.' : '';
+        fee.setCustomValidity(error);
+        output.classList.toggle('text-danger', Boolean(error));
+        output.textContent = error || 'Pays ₹' + (payable / 100).toFixed(2) + ' · Your margin ₹' + (margin / 100).toFixed(2);
+    }
+    row.addEventListener('input', updateTier);
+    updateTier();
+});
+
 function recalculateRow(index) {
     const row = $('#row-' + index);
     const minReceivable = parseFloat(row.data('min')) || 0;

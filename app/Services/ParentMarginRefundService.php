@@ -48,7 +48,14 @@ class ParentMarginRefundService
             $service = $lockedApp->service ?? Service::find($lockedApp->service_id);
 
             $marginsBreakdown = [];
-            if ($subAgent && $service && ! str_starts_with($service->slug, ServiceRateCard::PREFIX)) {
+            if ($service && str_starts_with($service->slug, ServiceRateCard::PREFIX)) {
+                $snapshot = app(ServiceRateCard::class)->snapshot($lockedApp->id);
+                foreach ($snapshot['margins'] ?? [] as $margin) {
+                    $marginsBreakdown[] = [
+                        'agent_id' => $margin['agent_id'], 'tier_level' => $margin['tier_level'], 'margin' => $margin['paise'] / 100,
+                    ];
+                }
+            } elseif ($subAgent && $service) {
                 $pricing = SubAgentPricingService::resolveForSubAgent(
                     $service,
                     $subAgent,
